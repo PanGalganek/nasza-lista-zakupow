@@ -33,7 +33,7 @@ export function annualPlanner(api) {
   let year = initialYear();
   let month = Number(calendarDate().slice(5, 7));
   let equipment = {};
-  let deletions = new Set();
+  let equipmentReady = false;
   let snapshot, entries, operation, dialogState, pickerDevice;
   let dirty = false;
   let busy = false;
@@ -75,7 +75,7 @@ export function annualPlanner(api) {
 
   function visibleEntries() {
     const terms = entries ?? snapshot?.state.approved?.entries ?? snapshot?.state.draft?.entries ?? [];
-    return terms.filter(term => term.doneDate || !deletions.has(term.deviceId));
+    return equipmentReady ? terms.filter(term => term.doneDate || Object.hasOwn(equipment, term.deviceId)) : terms;
   }
 
   function renderButtons() {
@@ -267,7 +267,7 @@ export function annualPlanner(api) {
     const loadingYear = year;
     const epochAtLoad = epoch;
     try {
-      const latest = await loadPlan(loadingYear, equipment);
+      const latest = await loadPlan(loadingYear, true);
       if (epochAtLoad !== epoch || year !== loadingYear || busy || (snapshot && latest.revision < snapshot.revision)) return;
       refreshFailed = false;
       if (reset || !snapshot || latest.revision > snapshot.revision) {
@@ -441,9 +441,9 @@ export function annualPlanner(api) {
   });
 
   return {
-    show(nextEquipment, removed = new Set()) {
+    show(nextEquipment) {
       equipment = nextEquipment;
-      deletions = removed;
+      equipmentReady = true;
       render();
       if (!picker.open) return;
       if (!pickerDevice) renderDevicePicker();
@@ -458,7 +458,7 @@ export function annualPlanner(api) {
       epoch++;
       snapshot = entries = undefined;
       equipment = {};
-      deletions = new Set();
+      equipmentReady = false;
       dirty = conflict = refreshFailed = sourceLoaded = false;
       if (picker.open) picker.close();
       if (dialog.open) dialog.close();

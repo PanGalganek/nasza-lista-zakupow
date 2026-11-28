@@ -11,16 +11,19 @@ export function createEquipmentV38(dependencies) {
   const { db, firestore, registerSnapshot, reportListenerError, userId } = dependencies;
   const { doc, collection, onSnapshot } = firestore;
   let mode, route, latestRegistry, legacyStop;
+  let deletionAllowed = false;
   let workspaceStops = [];
   let generation = 0;
+  let warningRequest = 0;
   const enabled = () => mode === "active";
+  const canDelete = () => enabled() && deletionAllowed;
   const current = () => mode === "active" || mode === "paused";
   const legacy = legacyModule({ ...dependencies, equipmentReadOnly: () => mode !== "legacy",
     registerSnapshot: unsubscribe => { legacyStop = unsubscribe; } });
-  const api = equipmentStore({ db, firestore, userId, canWrite: enabled });
+  const api = equipmentStore({ db, firestore, userId, canWrite: enabled, canDelete });
   const plan = annualPlanner(api);
   const execution = executionView(api);
-  const registry = registryPanel(api, enabled);
+  const registry = registryPanel(api, enabled, canDelete);
   const panel = () => route?.split("/")[1] ?? "registry";
   const workspace = byId("equipmentV38");
   const failure = error => reportListenerError("Sprzęt", error);
@@ -32,10 +35,11 @@ export function createEquipmentV38(dependencies) {
   }
 
   async function warnings() {
-    const key = generation;
+    if (!latestRegistry) return;
+    const key = generation, request = ++warningRequest;
     try {
       const data = await api.loadExecution();
-      if (key !== generation || !route || !current()) return;
+      if (key !== generation || request !== warningRequest || !route || !current()) return;
       const next = deadlineWarnings(data, currentPeriod());
       const banner = byId("upcomingWzorcowanieAlert");
       const text = [];
@@ -52,7 +56,7 @@ export function createEquipmentV38(dependencies) {
     const chosen = panel();
     if (chosen === "registry") registry.show(latestRegistry.state);
     if (chosen === "schedule") {
-      plan.show(latestRegistry.state.equipment, latestRegistry.state.deletions);
+      plan.show(latestRegistry.state.equipment);
       plan.refresh();
     }
     if (chosen === "execution") {
@@ -70,8 +74,9 @@ export function createEquipmentV38(dependencies) {
     }, 60000);
     workspaceStops = [
       () => clearInterval(calendar),
-      api.watchRegistry(value => { latestRegistry = value; show(); }, failure),
-      onSnapshot(collection(db, "equipmentYears"), snapshot => {
+      api.watchRegistry(value => { latestRegistry = value; show(); warnings(); }, failure),
+      onSnapshot(collection(db, "equipmentYears"), { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
         api.setHeaders(snapshot.docs.map(record => [Number(record.id), record.data()]));
         if (panel() === "schedule") plan.refresh();
         if (panel() === "execution") execution.refresh();
@@ -101,7 +106,13 @@ export function createEquipmentV38(dependencies) {
   }
 
   function start() {
-    registerSnapshot(onSnapshot(doc(db, "equipmentState", "cutover"), snapshot => {
+    registerSnapshot(onSnapshot(doc(db, "equipmentState", "cutover"), { includeMetadataChanges: true }, snapshot => {
+      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
+        deletionAllowed = false;
+        if (route) render();
+        return;
+      }
+      deletionAllowed = snapshot.data()?.allowDeviceDelete === true;
       mode = snapshot.data()?.mode ?? "legacy";
       if (mode === "legacy" || mode === "preparing") {
         if (!legacyStop) legacy.start();
@@ -118,6 +129,7 @@ export function createEquipmentV38(dependencies) {
     release();
     if (legacyStop) legacyStop();
     mode = route = latestRegistry = legacyStop = undefined;
+    deletionAllowed = false;
     for (const dialog of workspace.querySelectorAll("dialog[open]")) dialog.close();
     api.clear();
     plan.reset();

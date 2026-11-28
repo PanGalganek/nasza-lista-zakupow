@@ -419,6 +419,7 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 .device-card { display: grid; gap: 12px; }
 #equipmentV38 .execution-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 12px; }
 #equipmentV38 .device-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#equipmentV38 .device-actions > :only-child { grid-column: 1 / -1; }
 #equipmentV38 .device-delete { color: #fff; background: var(--lab-danger); border-color: var(--lab-danger); }
 #equipmentV38 .device-delete:hover { background: #a52222; border-color: #a52222; }
 #equipmentV38 #device-remove-name { font-weight: 700; }

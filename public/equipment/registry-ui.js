@@ -17,7 +17,7 @@ function btn(text, action, symbol, className = "lab-button") {
   control.onclick = action;
   return control;
 }
-export function registryPanel(api, canWrite) {
+export function registryPanel(api, canWrite, canDelete) {
   let state = { equipment: {} };
   let opened, removal, pending = false;
   const dialog = get("device-dialog");
@@ -54,15 +54,15 @@ export function registryPanel(api, canWrite) {
       if (device.notes) info.append(el("p", device.notes, "registry-notes"));
       const target = device.mergedInto && state.equipment[device.mergedInto];
       if (target) info.append(el("p", "Połączono z: " + target.name, "muted"));
-      else if (state.deletions?.has(device.mergedInto)) info.append(el("p", "Karta docelowa dawnego połączenia została usunięta.", "muted"));
+      else if (device.mergedInto) info.append(el("p", "Karta docelowa dawnego połączenia została usunięta.", "muted"));
       const activities = el("ul", "", "activity-list");
       for (const row of device.activities) activities.append(el("li", activityLabel(row) + (row.active ? "" : " · Nieaktywna")));
       info.append(activities);
       article.append(info);
       if (canWrite() && device.status === "active") {
         const actions = el("div", "", "device-actions");
-        actions.append(btn("Edytuj", () => edit(device), "edit"),
-          btn("Usuń", () => requestRemoval(device), "trash", "lab-button device-delete"));
+        actions.append(btn("Edytuj", () => edit(device), "edit"));
+        if (canDelete()) actions.append(btn("Usuń", () => requestRemoval(device), "trash", "lab-button device-delete"));
         article.append(actions);
       }
       return article;
@@ -71,8 +71,8 @@ export function registryPanel(api, canWrite) {
   }
 
   async function requestRemoval(device) {
-    if (pending || !canWrite()) return;
-    const request = removal = { device, operation: crypto.randomUUID() };
+    if (pending || !canDelete()) return;
+    const request = removal = { device };
     const terms = get("device-remove-terms");
     get("device-remove-name").textContent = device.name;
     get("device-remove-number").textContent = device.number ? "Numer ewidencyjny: " + device.number : "Brak numeru ewidencyjnego";
@@ -94,13 +94,13 @@ export function registryPanel(api, canWrite) {
   }
 
   async function removeDevice() {
-    if (pending || !canWrite() || !agreement.checked || agreement.disabled) return;
+    if (pending || !canDelete() || !agreement.checked || agreement.disabled) return;
     pending = true;
     removeButton.disabled = removeCancel.disabled = agreement.disabled = true;
     get("device-remove-error").textContent = "";
     let conflict = false;
     try {
-      await api.deleteDevice(removal.device, removal.operation);
+      await api.deleteDevice(removal.device);
       if (removeDialog.open) {
         removeDialog.close();
         get("filter").focus({ preventScroll: true });
@@ -189,12 +189,27 @@ export function registryPanel(api, canWrite) {
       };
     });
     try {
-      await api.saveDevice(editDevice(opened, input, crypto.randomUUID()), opened);
+      const value = editDevice(opened, input);
+      if (opened) await api.saveDevice(value, opened);
+      else await api.createDevice(value);
       dialog.close();
       report("Zapisano sprzęt.");
     } catch (error) { get("form-error").textContent = error.message; }
     finally { pending = get("save-device").disabled = false; }
   };
 
-  return { show(value) { state = value; render(); }, edit, reset() { state = { equipment: {} }; removal = undefined; if (dialog.open) dialog.close(); if (removeDialog.open) removeDialog.close(); } };
+  return {
+    show(value) {
+      state = value;
+      if (!canDelete() && removeDialog.open && !pending) removeDialog.close();
+      render();
+    },
+    edit,
+    reset() {
+      state = { equipment: {} };
+      removal = undefined;
+      if (dialog.open) dialog.close();
+      if (removeDialog.open) removeDialog.close();
+    },
+  };
 }

@@ -277,7 +277,7 @@ export function executionView(api) {
     const epoch = requestEpoch;
     loading = true;
     try {
-      const latest = await loadExecution(equipment);
+      const latest = await loadExecution(true);
       if (epoch !== requestEpoch) return;
       const next = currentPeriod();
       const changed = next.year !== current.year || next.month !== current.month

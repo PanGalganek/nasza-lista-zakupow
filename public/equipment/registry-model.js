@@ -26,7 +26,7 @@ export function appendActivity(device, activity) {
 }
 
 export function editDevice(previous, command, operationId) {
-  const device = previous ?? newDevice("eq-" + operationId, "", "", true);
+  const device = previous ?? newDevice(operationId ? "eq-" + operationId : null, "", "", true);
   const name = equipmentText(command.name, 200, "nazwa", true);
   const number = equipmentText(command.number, 80, "numer ewidencyjny");
   const notes = equipmentText(command.notes, 500, "uwagi");
