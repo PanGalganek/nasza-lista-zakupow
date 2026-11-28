@@ -13,7 +13,9 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
+  getDocsFromServer,
   getFirestore,
   onSnapshot,
   limit,
@@ -27,20 +29,20 @@ import {
   where,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
-import { createAuthModule } from "./modules/auth.js?v=38.1";
-import { createCalendarModule } from "./modules/calendar.js?v=38.1";
-import { createChemicalsModule } from "./modules/chemicals.js?v=38.1";
-import { createEquipmentV38 } from "./modules/equipment-v38.js?v=38.1";
-import { createInventoryModule } from "./modules/inventory-ui.js?v=38.1";
-import { mountInventoryHistory } from "./modules/inventory-history.js?v=38.1";
-import { mountInventoryStatistics } from "./modules/inventory-statistics.js?v=38.1";
-import { mountInventoryRecipes } from "./modules/inventory-recipes.js?v=38.1";
-import { mountInventoryTheory } from "./modules/inventory-theory.js?v=38.1";
-import { mountInventoryOrders } from "./modules/inventory-orders.js?v=38.1";
-import { createScheduleModule } from "./modules/schedule.js?v=38.1";
-import { byId, notify, runSafely } from "./modules/ui.js?v=38.1";
-import { bindShell, buildShell, renderShell, syncFilters } from "./modules/shell.js?v=38.1";
-import { createNavigation } from "./modules/navigation.js?v=38.1";
+import { createAuthModule } from "./modules/auth.js?v=39";
+import { createCalendarModule } from "./modules/calendar.js?v=39";
+import { createChemicalsModule } from "./modules/chemicals.js?v=39";
+import { createEquipmentV38 } from "./modules/equipment-v38.js?v=39";
+import { createInventoryModule } from "./modules/inventory-ui.js?v=39";
+import { mountInventoryHistory } from "./modules/inventory-history.js?v=39";
+import { mountInventoryStatistics } from "./modules/inventory-statistics.js?v=39";
+import { mountInventoryRecipes } from "./modules/inventory-recipes.js?v=39";
+import { mountInventoryTheory } from "./modules/inventory-theory.js?v=39";
+import { mountInventoryOrders } from "./modules/inventory-orders.js?v=39";
+import { createScheduleModule } from "./modules/schedule.js?v=39";
+import { byId, notify, runSafely } from "./modules/ui.js?v=39";
+import { bindShell, buildShell, renderShell, syncFilters } from "./modules/shell.js?v=39";
+import { createNavigation } from "./modules/navigation.js?v=39";
 
 const firebaseConfig = {
   apiKey: "AIzaSyANS8FT-mgc8D1kR-WXlhzjEvufveMMeM8",
@@ -54,7 +56,7 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const firestore = { addDoc, collection, deleteDoc, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch };
+const firestore = { addDoc, collection, deleteDoc, doc, getDoc, getDocFromServer, getDocs, getDocsFromServer, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter, updateDoc, where, writeBatch };
 const authApi = { browserLocalPersistence, onAuthStateChanged, setPersistence, signInWithEmailAndPassword, signOut };
 let snapshotUnsubscribers = [];
 const reportedListenerErrors = new Set();

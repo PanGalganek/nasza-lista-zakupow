@@ -119,17 +119,23 @@
         <div id="plan-content" class="stack" hidden>
           <div class="card panel stack">
             <h3 id="plan-total"></h3>
-            <ol id="plan-months" class="plan-counts" aria-label="Liczba terminów w miesiącach"></ol>
+            <ol id="plan-months" class="plan-months" aria-label="Wybierz miesiąc harmonogramu"></ol>
           </div>
-          <div class="card panel fields">
-            <label>Szukaj sprzętu <input id="plan-query" type="search" placeholder="Nazwa lub numer ewidencyjny"></label>
-            <label>Rodzaj czynności <select id="plan-kind"></select></label>
-          </div>
-          <div id="plan-desktop" class="card plan-desktop"></div>
-          <div id="plan-mobile" class="plan-mobile stack">
-            <label class="card panel">Urządzenie <select id="plan-device"></select></label>
-            <div id="plan-mobile-rows" class="stack"></div>
-          </div>
+          <section id="plan-month-view" class="card panel stack" aria-labelledby="plan-month-title">
+            <div class="planner-heading">
+              <div>
+                <h3 id="plan-month-title"></h3>
+                <p id="plan-month-total" class="muted"></p>
+              </div>
+              <button type="button" id="plan-add" class="primary">Dodaj sprzęt do miesiąca</button>
+            </div>
+            <div id="plan-filters" class="fields">
+              <label>Szukaj sprzętu <input id="plan-query" type="search" placeholder="Nazwa lub numer ewidencyjny"></label>
+              <label>Rodzaj czynności <select id="plan-kind"></select></label>
+            </div>
+            <p id="plan-empty" class="muted"></p>
+            <ul id="plan-rows" class="stack plan-rows" aria-label="Zaplanowane czynności"></ul>
+          </section>
         </div>
         <details class="card panel plan-source">
           <summary id="plan-source-title">Harmonogram źródłowy</summary>
@@ -191,11 +197,28 @@
       </div>
     </form>
   </dialog>
+  <dialog id="plan-picker" aria-labelledby="plan-picker-title" aria-describedby="plan-picker-context">
+    <form id="plan-picker-form" class="stack">
+      <h2 id="plan-picker-title"></h2>
+      <p id="plan-picker-context" class="muted"></p>
+      <div id="plan-picker-devices" class="stack">
+        <label>Szukaj aktywnego sprzętu <input id="plan-picker-query" type="search" placeholder="Nazwa lub numer ewidencyjny"></label>
+        <p id="plan-picker-empty" class="muted" hidden>Brak aktywnych urządzeń pasujących do wyszukiwania.</p>
+        <ul id="plan-picker-list" class="stack plan-rows" aria-label="Aktywne urządzenia"></ul>
+      </div>
+      <label id="plan-picker-activities" hidden>Rodzaj czynności <select id="plan-picker-activity" required disabled></select></label>
+      <p id="plan-picker-error" class="form-error" role="status"></p>
+      <div class="actions form-actions">
+        <button type="button" id="plan-picker-back" hidden>Wróć do wyboru sprzętu</button>
+        <button type="button" id="plan-picker-cancel">Anuluj</button>
+        <button type="submit" id="plan-picker-confirm" class="primary" hidden>Dodaj termin</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-dialog-title">
     <form id="plan-dialog-form" class="stack">
       <h2 id="plan-dialog-title"></h2>
       <p id="plan-dialog-item" class="muted"></p>
-      <label>Termin <select id="plan-dialog-from" required></select></label>
       <label id="plan-dialog-target">Nowy miesiąc <select id="plan-dialog-to" required></select></label>
       <label id="plan-dialog-date-field">Rzeczywista data wykonania <input id="plan-dialog-date" type="date" required></label>
       <p id="plan-dialog-error" class="form-error" role="status"></p>

@@ -1,13 +1,13 @@
-import { searchText } from "./model.js?v=38.1";
-import { copyDialog } from "./plan-copy.js?v=38.1";
-import { calendarDate, initialYear, monthlyNames, planCounts, planRows, rowKey, validYear } from "./plan-model.js?v=38.1";
+import { searchText } from "./model.js?v=39";
+import { copyDialog } from "./plan-copy.js?v=39";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=39";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
-const short = ["Sty", "Lut", "Mar", "Kwi", "Maj", "Cze", "Lip", "Sie", "Wrz", "Paź", "Lis", "Gru"];
 const dateLabel = value => value.split("-").reverse().join(".");
 const kindLabel = activity => activity.kind + (activity.label ? " · " + activity.label : "");
 const equipmentLabel = device => device.name + (device.number ? " · " + device.number : "");
+const matchesQuery = (value, query) => searchText(query).trim().split(/\s+/).every(word => searchText(value).includes(word));
 
 function node(tag, text, className) {
   const element = document.createElement(tag);
@@ -32,8 +32,9 @@ function options(select, items, defaultValue = select.value) {
 export function annualPlanner(api) {
   const { loadPlan, savePlan } = api;
   let year = initialYear();
+  let month = Number(calendarDate().slice(5, 7));
   let equipment = {};
-  let snapshot, entries, operation, dialogState;
+  let snapshot, entries, operation, dialogState, pickerDevice;
   let dirty = false;
   let busy = false;
   let conflict = false;
@@ -41,16 +42,29 @@ export function annualPlanner(api) {
   let sourceLoaded = false;
   let epoch = 0;
   const dialog = get("dialog");
+  const picker = get("picker");
+  const monthTiles = monthlyNames.map((name, index) => {
+    const control = button(name, () => {
+      if (month !== index + 1) resetFilters();
+      month = index + 1;
+      render();
+    });
+    control.dataset.month = index + 1;
+    control.setAttribute("aria-controls", "plan-month-view");
+    const value = node("strong");
+    control.append(value);
+    return { control, value };
+  });
   const copy = copyDialog(api, (target, saved) => {
     year = target;
     get("year").value = target;
     snapshot = saved;
     entries = saved.state.draft?.entries;
     dirty = conflict = refreshFailed = false;
-    get("query").value = get("kind").value = "";
+    resetFilters();
     message("Skopiowano harmonogram na " + target + ". Szkic jest gotowy do edycji.");
     render();
-    get("query").focus({ preventScroll: true });
+    monthTiles[month - 1].control.focus({ preventScroll: true });
   });
   get("year").value = year;
 
@@ -79,172 +93,160 @@ export function annualPlanner(api) {
     for (const id of ["start", "edit", "save", "approve", "close", "reload"]) get(id).disabled = busy;
     get("save").disabled ||= conflict;
     get("approve").disabled ||= conflict;
+    get("add").disabled = busy || conflict;
     get("year").disabled = busy;
     get("year-form").querySelector("button").disabled = busy;
   }
 
+  get("months").append(...monthTiles.map(({ control }) => {
+    const item = node("li");
+    item.append(control);
+    return item;
+  }));
+
   function render() {
     renderButtons();
-    get("content").hidden = !snapshot || (!entries && !snapshot.state.approved && !snapshot.state.draft);
-    if (get("content").hidden) return;
+    get("content").hidden = !snapshot;
+    if (!snapshot) return;
     const current = visibleEntries();
     const counts = planCounts(current);
     get("total").textContent = "Rok " + year + " · " + counts.total + " zaplanowanych · " + counts.completed + " wykonanych";
-    get("months").replaceChildren(...counts.months.map((count, month) => {
-      const item = node("li");
-      item.title = monthlyNames[month];
-      item.append(node("span", short[month]), node("strong", count));
-      return item;
-    }));
-    const rows = planRows(equipment, current, Boolean(entries))
-      .sort((a, b) => collator.compare(equipmentLabel(a.device), equipmentLabel(b.device))
-        || collator.compare(kindLabel(a.activity), kindLabel(b.activity)) || collator.compare(a.key, b.key));
-    options(get("kind"), [["", "Wszystkie czynności"], ...[...new Set(rows.map(row => row.activity.kind))]
-      .sort(collator.compare).map(kind => [kind, kind])]);
-    const query = searchText(get("query").value).trim().split(/\s+/).filter(Boolean);
-    const matches = rows.filter(row => (!get("kind").value || get("kind").value === row.activity.kind)
-      && query.every(word => searchText(equipmentLabel(row.device)).includes(word)));
-    const terms = new Map();
-    for (const entry of current) {
-      const key = rowKey(entry.deviceId, entry.activityId);
-      if (!terms.has(key)) terms.set(key, new Map());
-      terms.get(key).set(entry.month, entry);
+    for (const [index, { control, value }] of monthTiles.entries()) {
+      control.setAttribute("aria-pressed", String(index + 1 === month));
+      value.textContent = counts.months[index];
+      control.setAttribute("aria-label", monthlyNames[index] + " · liczba terminów: " + counts.months[index]);
     }
-    renderTable(matches, terms, counts.months);
-    const devices = new Map(matches.map(row => [row.device.id, equipmentLabel(row.device)]));
-    options(get("device"), [...devices]);
-    const selected = matches.filter(row => row.device.id === get("device").value);
-    get("mobile-rows").replaceChildren(...(selected.length ? selected.map(row => mobileRow(row, terms.get(row.key) ?? new Map()))
-      : [node("p", "Brak pozycji dla wybranych filtrów.", "card panel muted")]));
+    get("month-title").textContent = monthlyNames[month - 1] + " " + year;
+    get("month-total").textContent = "Zaplanowane czynności: " + counts.months[month - 1];
+    const terms = current.filter(term => term.month === month).map(term => {
+      const device = equipment[term.deviceId];
+      const activity = device?.activities.find(item => item.id === term.activityId);
+      return { term, device, activity, label: device ? equipmentLabel(device) : "Urządzenie niedostępne",
+        kind: activity ? kindLabel(activity) : "Czynność niedostępna" };
+    }).sort((a, b) => collator.compare(a.label, b.label) || collator.compare(a.kind, b.kind));
+    const kinds = [...new Set(terms.map(row => row.activity?.kind).filter(Boolean))].sort(collator.compare);
+    options(get("kind"), [["", "Wszystkie czynności"], ...kinds.map(kind => [kind, kind])]);
+    get("filters").hidden = !terms.length;
+    const matching = terms.filter(row => matchesQuery(row.label, get("query").value)
+      && (!get("kind").value || get("kind").value === row.activity?.kind));
+    get("rows").replaceChildren(...matching.map(renderTerm));
+    get("empty").hidden = Boolean(matching.length);
+    get("empty").textContent = terms.length ? "Brak czynności pasujących do filtrów." : "Brak zaplanowanych czynności w tym miesiącu.";
   }
 
-  function change(changeEntries, focus) {
-    if (!entries || busy) return;
-    const next = changeEntries(entries);
-    if (next === entries) return;
+  function resetFilters() {
+    get("query").value = get("kind").value = "";
+  }
+
+  function change(next) {
+    if (!entries || busy || conflict) return false;
     entries = next;
     dirty = true;
     render();
-    if (focus) {
-      const table = focus.closest("#plan-desktop") ? get("desktop") : get("mobile");
-      [...table.querySelectorAll("[data-focus]")].find(control => control.dataset.focus === focus.dataset.focus)?.focus();
-    }
+    return true;
   }
 
-  function newTerm(row, month) {
-    return { id: crypto.randomUUID(), deviceId: row.device.id, activityId: row.activity.id, month, doneDate: null };
+  function occupiedMonth(list, deviceId, activityId, target) {
+    return list.some(term => term.deviceId === deviceId && term.activityId === activityId && term.month === target);
   }
 
-  function monthControl(row, month, term, mobile) {
-    const title = monthlyNames[month - 1];
-    const cell = node(entries ? "label" : "span", undefined, "plan-month");
-    if (mobile) cell.append(node("span", short[month - 1]));
-    const description = term?.doneDate ? "Wykonano " + dateLabel(term.doneDate) : term ? "Zaplanowano" : "Brak terminu";
-    cell.title = title + " · " + description;
+  function renderTerm({ term, device, activity, label, kind }) {
+    const item = node("li", undefined, "entry plan-term");
+    const details = node("div", undefined, "plan-term-info");
+    details.append(node("h3", device?.name ?? label), node("p", kind));
+    if (device?.number) details.append(node("p", device.number, "muted"));
+    if (device?.status === "withdrawn") details.append(node("p", "Sprzęt wycofany", "muted"));
+    else if (activity?.active === false) details.append(node("p", "Czynność nieaktywna", "muted"));
+    details.append(node("p", term.doneDate ? "Wykonano " + dateLabel(term.doneDate) : "Do wykonania",
+      term.doneDate ? "pill approved" : "pill"));
+    item.append(details);
+    if (term.doneDate) return item;
+    const actions = node("div", undefined, "actions plan-row-actions");
     if (entries) {
-      const input = node("input");
-      input.type = "checkbox";
-      input.checked = Boolean(term);
-      input.disabled = busy || Boolean(term?.doneDate) || (!row.available && !term);
-      input.dataset.focus = row.key + ":" + month;
-      input.setAttribute("aria-label", equipmentLabel(row.device) + " · " + kindLabel(row.activity) + " · " + title
-        + (term?.doneDate ? " · " + description : ""));
-      input.onchange = () => change(list => input.checked ? [...list, newTerm(row, month)]
-        : list.filter(item => item.id !== term.id), input);
-      cell.append(input);
-      if (term?.doneDate) cell.append(node("small", dateLabel(term.doneDate), "plan-done-date"));
-    } else if (term) {
-      cell.append(node("strong", term.doneDate ? "✓" : "●", term.doneDate ? "plan-done" : "plan-mark"));
-      if (term.doneDate) cell.append(node("small", dateLabel(term.doneDate), "plan-done-date"));
-    } else cell.append(node("span", "–", "muted"));
-    return cell;
+      const move = button("Zmień miesiąc", () => openDialog(term, label, kind, true), "Zmień miesiąc · " + label + " · " + kind);
+      move.disabled = busy || conflict || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
+      const remove = button("Usuń z planu", () => {
+        if (!busy && !conflict && confirm("Usunąć z planu: " + label + " · " + kind + "?")) {
+          if (change(entries.filter(item => item.id !== term.id || item.doneDate))) {
+            message("Usunięto termin ze zmian roboczych.");
+            get("add").focus({ preventScroll: true });
+          }
+        }
+      }, "Usuń z planu · " + label + " · " + kind);
+      remove.disabled = busy || conflict;
+      actions.append(move, remove);
+    } else if (snapshot.state.approved) {
+      const complete = button("Wpisz wykonanie", () => openDialog(term, label, kind, false), "Wpisz wykonanie · " + label + " · " + kind);
+      complete.disabled = busy;
+      actions.append(complete);
+    }
+    if (actions.children.length) item.append(actions);
+    return item;
   }
 
-  function rowActions(row, terms) {
-    const actions = node("div", undefined, "plan-row-actions");
-    const pending = [...terms.values()].filter(term => !term.doneDate);
-    if (entries) {
-      if (row.available && terms.size < 12) {
-        const all = button("12 mies.", () => change(list => [...list,
-          ...monthlyNames.flatMap((_, index) => terms.has(index + 1) ? [] : [newTerm(row, index + 1)])]), "Zaznacz wszystkie 12 miesięcy");
-        all.disabled = busy;
-        actions.append(all);
-      }
-      if (pending.length) {
-        const ids = new Set(pending.map(term => term.id));
-        const clear = button("Wyczyść", () => change(list => list.filter(term => !ids.has(term.id))), "Wyczyść niewykonane terminy wiersza");
-        clear.disabled = busy;
-        actions.append(clear);
-        if (terms.size < 12) actions.append(button("Przesuń", () => openDialog(row, pending, true)));
-      }
-    } else if (snapshot.state.approved && pending.length) {
-      actions.append(button("Wpisz wykonanie", () => openDialog(row, pending, false)));
-    }
-    return actions;
+  function openPicker() {
+    if (!snapshot || busy || conflict) return;
+    if (!entries) edit();
+    get("picker-query").value = "";
+    showDevicePicker();
+    picker.showModal();
+    get("picker-query").focus();
   }
 
-  function deviceHeading(row) {
-    const fragment = document.createDocumentFragment();
-    fragment.append(node("strong", row.device.name));
-    if (row.device.number) fragment.append(node("small", row.device.number));
-    if (!row.available) fragment.append(node("small", row.device.status === "withdrawn" ? "Sprzęt wycofany" : "Czynność nieaktywna"));
-    return fragment;
+  function showDevicePicker() {
+    pickerDevice = undefined;
+    get("picker-title").textContent = "Wybierz urządzenie";
+    get("picker-context").textContent = monthlyNames[month - 1] + " " + year;
+    get("picker-devices").hidden = false;
+    get("picker-activities").hidden = get("picker-back").hidden = get("picker-confirm").hidden = true;
+    get("picker-activity").disabled = true;
+    get("picker-error").textContent = "";
+    renderDevicePicker();
   }
 
-  function renderTable(rows, terms, counts) {
-    const desktop = get("desktop");
-    if (!rows.length) {
-      desktop.replaceChildren(node("p", "Brak pozycji dla wybranych filtrów.", "panel muted"));
-      return;
-    }
-    const table = node("table", undefined, "plan-table");
-    table.setAttribute("aria-label", "Miesięczny plan sprzętu na " + year);
-    const headings = table.createTHead().insertRow();
-    for (const title of ["Urządzenie", "Czynność", ...short, "Operacje"]) {
-      const th = node("th", title);
-      th.scope = "col";
-      headings.append(th);
-    }
-    for (let i = 0; i < 12; i++) {
-      headings.cells[i + 2].title = monthlyNames[i];
-      headings.cells[i + 2].append(node("small", counts[i]));
-    }
-    const body = table.createTBody();
-    for (const row of rows) {
-      const cells = body.insertRow();
-      cells.dataset.planRow = row.key;
-      const source = terms.get(row.key) ?? new Map();
-      const deviceCell = node("th");
-      deviceCell.scope = "row";
-      deviceCell.append(deviceHeading(row));
-      cells.append(deviceCell);
-      cells.insertCell().textContent = kindLabel(row.activity);
-      for (let month = 1; month <= 12; month++) cells.insertCell().append(monthControl(row, month, source.get(month), false));
-      cells.insertCell().append(rowActions(row, source));
-    }
-    const scroll = desktop.scrollTop;
-    desktop.replaceChildren(table);
-    desktop.scrollTop = scroll;
+  function renderDevicePicker() {
+    const devices = Object.values(equipment).filter(device => device.status === "active"
+      && matchesQuery(equipmentLabel(device), get("picker-query").value))
+      .sort((a, b) => collator.compare(equipmentLabel(a), equipmentLabel(b)));
+    get("picker-list").replaceChildren(...devices.map(device => {
+      const item = node("li");
+      const choose = button(device.name, () => showActivityPicker(device));
+      if (device.number) choose.append(node("small", device.number, "muted"));
+      item.append(choose);
+      return item;
+    }));
+    get("picker-empty").hidden = Boolean(devices.length);
   }
 
-  function mobileRow(row, terms) {
-    const card = node("article", undefined, "card panel stack");
-    card.append(node("h3", kindLabel(row.activity)));
-    if (!row.available) card.append(node("p", "Pozycja nieaktywna w rejestrze", "muted"));
-    const months = node("div", undefined, "plan-grid");
-    for (let month = 1; month <= 12; month++) months.append(monthControl(row, month, terms.get(month), true));
-    card.append(months, rowActions(row, terms));
-    return card;
+  function showActivityPicker(device) {
+    pickerDevice = device.id;
+    get("picker-title").textContent = "Wybierz czynność";
+    get("picker-context").textContent = equipmentLabel(device) + " · " + monthlyNames[month - 1] + " " + year;
+    get("picker-devices").hidden = true;
+    get("picker-activities").hidden = get("picker-back").hidden = get("picker-confirm").hidden = false;
+    const select = get("picker-activity");
+    select.disabled = false;
+    const active = device.activities.filter(activity => activity.active).sort((a, b) => collator.compare(kindLabel(a), kindLabel(b)));
+    const itemOptions = active.map(activity => {
+      const occupied = occupiedMonth(entries, device.id, activity.id, month);
+      const option = new Option(kindLabel(activity) + (occupied ? " · Już zaplanowano" : ""), activity.id);
+      option.disabled = occupied;
+      return option;
+    });
+    select.replaceChildren(new Option("Wybierz czynność", ""), ...itemOptions);
+    get("picker-confirm").disabled = true;
+    get("picker-error").textContent = !active.length ? "To urządzenie nie ma aktywnych czynności."
+      : itemOptions.every(option => option.disabled) ? "Wszystkie dostępne czynności są już zaplanowane w tym miesiącu." : "";
+    select.focus();
   }
 
-  function openDialog(row, candidates, move) {
-    if (busy || conflict) return;
-    dialogState = { move };
-    get("dialog-title").textContent = move ? "Przesuń termin" : "Wpisz wykonanie";
-    get("dialog-item").textContent = equipmentLabel(row.device) + " · " + kindLabel(row.activity);
-    const used = new Set(visibleEntries().filter(item => row.key === rowKey(item.deviceId, item.activityId)).map(item => item.month));
-    options(get("dialog-from"), [...candidates].sort((a, b) => a.month - b.month).map(item => [item.id, monthlyNames[item.month - 1]]), "");
-    options(get("dialog-to"), monthlyNames.flatMap((name, i) => used.has(i + 1) ? [] : [[i + 1, name]]), "");
+  function openDialog(term, label, kind, move) {
+    if (busy || conflict || term.doneDate) return;
+    dialogState = { move, id: term.id };
+    get("dialog-title").textContent = move ? "Zmień miesiąc terminu" : "Wpisz wykonanie";
+    get("dialog-item").textContent = label + " · " + kind + " · " + monthlyNames[month - 1];
+    options(get("dialog-to"), monthlyNames.flatMap((name, i) =>
+      occupiedMonth(visibleEntries(), term.deviceId, term.activityId, i + 1) ? [] : [[i + 1, name]]), "");
     get("dialog-target").hidden = !move;
     get("dialog-to").disabled = !move;
     get("dialog-date-field").hidden = move;
@@ -252,7 +254,7 @@ export function annualPlanner(api) {
     get("dialog-date").value = calendarDate();
     get("dialog-date").max = calendarDate();
     get("dialog-error").textContent = "";
-    get("dialog-save").textContent = move ? "Przesuń" : "Zapisz wykonanie";
+    get("dialog-save").textContent = move ? "Zapisz zmianę" : "Zapisz wykonanie";
     dialog.showModal();
   }
 
@@ -346,25 +348,65 @@ export function annualPlanner(api) {
       return;
     }
     year = next;
+    resetFilters();
     snapshot = entries = undefined;
     dirty = conflict = refreshFailed = false;
     message("");
     render();
     refresh();
   };
-  get("query").oninput = get("kind").onchange = get("device").onchange = render;
+  get("query").oninput = get("kind").onchange = render;
+  get("add").onclick = openPicker;
+  get("picker-query").oninput = renderDevicePicker;
+  get("picker-back").onclick = () => {
+    showDevicePicker();
+    get("picker-query").focus();
+  };
+  get("picker-cancel").onclick = () => picker.close();
+  get("picker-activity").onchange = event => { get("picker-confirm").disabled = !event.target.value; };
+  get("picker-form").onsubmit = event => {
+    event.preventDefault();
+    if (!pickerDevice) return;
+    if (!entries || busy || conflict) {
+      get("picker-error").textContent = "Wczytaj aktualny harmonogram przed dodaniem terminu.";
+      return;
+    }
+    const device = equipment[pickerDevice];
+    const activityId = get("picker-activity").value;
+    if (device?.status !== "active" || !device.activities.some(activity => activity.id === activityId && activity.active)) {
+      get("picker-error").textContent = "Wybrany sprzęt lub czynność nie jest już dostępna.";
+      return;
+    }
+    if (occupiedMonth(entries, device.id, activityId, month)) {
+      get("picker-error").textContent = "Ta czynność jest już zaplanowana w tym miesiącu.";
+      return;
+    }
+    resetFilters();
+    if (change([...entries, { id: crypto.randomUUID(), deviceId: device.id, activityId, month, doneDate: null }])) {
+      picker.close();
+      message("Dodano termin do zmian roboczych.");
+    }
+  };
   get("save").onclick = () => persist({ action: "draft", entries });
   get("approve").onclick = () => persist({ action: "approve", entries });
   get("dialog-cancel").onclick = () => dialog.close();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   get("dialog-form").onsubmit = async event => {
     event.preventDefault();
-    const entryId = get("dialog-from").value;
+    const term = visibleEntries().find(item => item.id === dialogState?.id);
+    if (!term || term.doneDate || conflict || busy) return;
     if (dialogState.move) {
-      const month = Number(get("dialog-to").value);
-      change(list => list.map(item => item.id === entryId ? { ...item, month } : item));
-      dialog.close();
-    } else if (await persist({ action: "complete", entryId, doneDate: get("dialog-date").value })) dialog.close();
+      const target = Number(get("dialog-to").value);
+      if (!entries || !Number.isInteger(target) || target < 1 || target > 12 || occupiedMonth(entries, term.deviceId, term.activityId, target)) {
+        get("dialog-error").textContent = "Wybierz miesiąc bez terminu dla tej czynności.";
+        return;
+      }
+      if (change(entries.map(item => item.id === term.id ? { ...item, month: target } : item))) {
+        dialog.close();
+        message("Przeniesiono termin do miesiąca: " + monthlyNames[target - 1] + ".");
+        get("add").focus({ preventScroll: true });
+      }
+    } else if (await persist({ action: "complete", entryId: term.id, doneDate: get("dialog-date").value })) dialog.close();
   };
   document.querySelector(".plan-source").addEventListener("toggle", async event => {
     if (!event.target.open || sourceLoaded) return;
@@ -398,6 +440,9 @@ export function annualPlanner(api) {
       snapshot = entries = undefined;
       equipment = {};
       dirty = conflict = refreshFailed = sourceLoaded = false;
+      if (picker.open) picker.close();
+      if (dialog.open) dialog.close();
+      resetFilters();
       get("source-rows").replaceChildren();
       get("source-title").textContent = "Harmonogram źródłowy";
       render();

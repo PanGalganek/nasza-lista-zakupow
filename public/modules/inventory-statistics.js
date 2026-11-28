@@ -1,10 +1,10 @@
-import { chemicalRegistryNumbers, formatPolishDate } from "../utils.js?v=38.1";
-import { icon } from "./icons.js?v=38.1";
-import { warsawDate } from "./inventory-alerts.js?v=38.1";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=38.1";
-import { productStatistics, statisticsQuantity, statisticsRange } from "./inventory-statistics-data.js?v=38.1";
-import { details, field, input, panel, select } from "./inventory-ui.js?v=38.1";
-import { createElement } from "./ui.js?v=38.1";
+import { chemicalRegistryNumbers, formatPolishDate } from "../utils.js?v=39";
+import { icon } from "./icons.js?v=39";
+import { warsawDate } from "./inventory-alerts.js?v=39";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=39";
+import { productStatistics, statisticsQuantity, statisticsRange } from "./inventory-statistics-data.js?v=39";
+import { details, field, input, panel, select } from "./inventory-ui.js?v=39";
+import { createElement } from "./ui.js?v=39";
 
 const decimal = new Intl.NumberFormat("pl-PL", { maximumFractionDigits: 1 });
 const monthLabel = new Intl.DateTimeFormat("pl-PL", { month: "short", year: "numeric", timeZone: "UTC" });

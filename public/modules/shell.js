@@ -1,5 +1,5 @@
-import { icon, fillIcons } from "./icons.js?v=38.1";
-import { byId, createElement } from "./ui.js?v=38.1";
+import { icon, fillIcons } from "./icons.js?v=39";
+import { byId, createElement } from "./ui.js?v=39";
 
 const top = [
   ["inventory", "Odczynniki i wzorce", "Rejestr, magazyn i receptury", "flask", "blue", "Odczynniki"],
