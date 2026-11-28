@@ -9,8 +9,8 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./favicon-v18.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="./apple-touch-icon-v18.png" sizes="180x180">
-    <link rel="stylesheet" href="./styles.css?v=39">
-    <script type="module" src="./app.js?v=39"></script>
+    <link rel="stylesheet" href="./styles.css?v=40">
+    <script type="module" src="./app.js?v=40"></script>
 </head>
 <body>
   <a class="lab-skip" href="#mainContent">Przejdź do treści</a>
@@ -175,9 +175,6 @@
       </nav>
       <section id="equipment-registry" aria-label="Rejestr sprzętu"><p id="eq-message" role="status" class="lab-muted"></p>
         <div class="card panel registry-toolbar">
-          <div class="actions">
-            <button type="button" id="equipmentLinksButton">Uporządkuj przypisania</button>
-          </div>
           <div class="fields">
             <label>Wyszukiwanie
               <input type="search" id="query" placeholder="Nazwa lub numer ewidencyjny">
@@ -292,34 +289,27 @@
   <dialog id="device-dialog" aria-labelledby="dialog-title">
     <form id="device-form" class="stack">
       <div class="editor-heading">
-        <div>
-          <h2 id="dialog-title">Urządzenie</h2>
-          <p id="device-id" class="muted"></p>
-        </div>
+        <h2 id="dialog-title">Urządzenie</h2>
         <button type="button" id="close-dialog">Zamknij</button>
       </div>
-      <div class="fields">
-        <label>Nazwa urządzenia
-          <input type="text" id="device-name" maxlength="200" required>
+      <div class="stack device-editor-body">
+        <div class="fields">
+          <label>Nazwa urządzenia
+            <input type="text" id="device-name" maxlength="200" required>
+          </label>
+          <label>Numer ewidencyjny (opcjonalnie)
+            <input type="text" id="device-number" maxlength="80">
+          </label>
+        </div>
+        <label>Uwagi (opcjonalnie)
+          <textarea id="device-notes" maxlength="500" rows="2"></textarea>
         </label>
-        <label>Numer ewidencyjny (opcjonalnie)
-          <input type="text" id="device-number" maxlength="80">
-        </label>
+        <section class="stack" aria-labelledby="device-activities-title">
+          <h3 id="device-activities-title">Czynności urządzenia</h3>
+          <div id="activity-rows" class="stack"></div>
+          <div class="actions"><button type="button" id="add-activity">Dodaj czynność</button></div>
+        </section>
       </div>
-      <label>Uwagi (opcjonalnie)
-        <textarea id="device-notes" maxlength="500" rows="2"></textarea>
-      </label>
-      <div class="editor-heading">
-        <h3>Czynności urządzenia</h3>
-        <button type="button" id="add-activity">Dodaj czynność</button>
-      </div>
-      <datalist id="activity-kinds">
-        <option value="Sprawdzenie"></option>
-        <option value="Wzorcowanie"></option>
-        <option value="Kalibracja"></option>
-        <option value="Konserwacja"></option>
-      </datalist>
-      <div id="activity-rows" class="stack"></div>
       <p id="form-error" class="form-error" role="status" aria-live="polite"></p>
       <div class="actions form-actions">
         <button type="button" id="cancel-device">Anuluj</button>
@@ -327,6 +317,35 @@
       </div>
     </form>
   </dialog>
+  <template id="device-activity-template">
+    <fieldset class="entry activity-row">
+      <legend>Czynność</legend>
+      <div class="fields">
+        <div class="stack">
+          <label>Rodzaj czynności
+            <select name="activity-kind" required>
+              <option value="">Wybierz rodzaj</option>
+              <option>Sprawdzenie</option>
+              <option>Wzorcowanie</option>
+              <option>Kalibracja</option>
+              <option>Konserwacja</option>
+              <option value="custom">Własny rodzaj</option>
+            </select>
+          </label>
+          <label hidden>Własny rodzaj czynności
+            <input type="text" name="activity-custom-kind" maxlength="80" disabled>
+          </label>
+        </div>
+        <label class="activity-method">Metoda / zakres czynności (opcjonalnie)
+          <input type="text" name="activity-label" maxlength="150" placeholder="np. NH4, Fe, Mn, NO3">
+        </label>
+      </div>
+      <div class="actions activity-controls">
+        <label class="check"><input type="checkbox" name="activity-active" checked> Aktywna</label>
+        <button type="button" data-remove-activity>Usuń z formularza</button>
+      </div>
+    </fieldset>
+  </template>
   <dialog id="exec-dialog" aria-labelledby="exec-dialog-title">
     <form id="exec-form" class="stack">
       <h2 id="exec-dialog-title"></h2>

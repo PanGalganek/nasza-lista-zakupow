@@ -1,4 +1,4 @@
-import { byId } from "./ui.js?v=39";
+import { byId } from "./ui.js?v=40";
 
 export function createAuthModule({ auth, db, authApi, firestore, onAuthorized, onSignedOut, runSafely }) {
   const { browserLocalPersistence, onAuthStateChanged, setPersistence, signInWithEmailAndPassword, signOut } = authApi;

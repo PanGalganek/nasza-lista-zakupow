@@ -1,6 +1,6 @@
-import { searchText } from "./model.js?v=39";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=39";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=39";
+import { activityLabel, searchText } from "./model.js?v=40";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=40";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=40";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -67,7 +67,7 @@ export function executionView(api) {
     const activity = deviceFor(item).activities?.find(activity => activity.id === item.activityId);
     const kind = item.kind ?? activity?.kind ?? "Czynność";
     const label = item.label ?? activity?.label ?? "";
-    return kind + (label ? " · " + label : "");
+    return activityLabel({ kind, label });
   }
 
   function report(text, error = false) {

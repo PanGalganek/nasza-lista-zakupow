@@ -261,3 +261,35 @@ test("copy cannot seal after a separate client edits the registry during staging
   assert.equal((await other.loadPlan(2027)).revision,0);
   assert.equal((await other.loadPlan(2026)).revision,source.revision);
 });
+
+test("terms for several methods on one spectrophotometer coexist in one month and sync with distinct identities", async () => {
+  await setMode("active");
+  const a = engine(op()), b = engine(op());
+  const original = (await a.loadRegistry()).state.equipment.r1;
+  const kinds = ["Sprawdzenie", "Kalibracja", "Sprawdzenie", "Kalibracja", "Sprawdzenie"];
+  const methods = ["NH4", "NH4", "Fe", "Fe", "Mn"];
+  const activities = methods.map((label, index) => ({ id: "a" + (index + 1), kind: kinds[index], label, active: true }));
+  const registry = await a.saveDevice({ ...original, name: "Spektrofotometr", activities }, original);
+  const saved = registry.state.equipment.r1;
+  assert.equal(saved.id, original.id);
+  assert.equal(saved.activities[0].id, original.activities[0].id);
+  assert.deepEqual((await b.loadRegistry()).state.equipment.r1.activities, activities);
+  await assert.rejects(b.saveDevice({ ...original, notes: "Starszy formularz" }, original), /zmieniły/);
+
+  const entries = activities.map(activity => ({ ...entry(11), activityId: activity.id }));
+  const approved = await a.savePlan(2026,0,{action:"approve",entries},randomUUID());
+  const visible = (await b.loadPlan(2026)).state.approved.entries;
+  assert.equal(visible.length, 5);
+  assert.equal(new Set(visible.map(row => row.id)).size, 5);
+  assert.deepEqual(new Set(visible.map(row => row.activityId)), new Set(activities.map(row => row.id)));
+  assert.ok(visible.every(row => row.deviceId === original.id && row.month === 11));
+  await assert.rejects(a.savePlan(2026,approved.revision,{action:"draft",entries:[...visible,entry(11)]},randomUUID()),
+    /jeden termin w danym miesiącu/);
+
+  const iron = visible.find(row => row.activityId === "a3");
+  await a.savePlan(2026,approved.revision,{action:"complete",entryId:iron.id,doneDate:"2026-11-10"},randomUUID());
+  const history = (await b.historyPage({year:2026})).entries;
+  assert.deepEqual(history.map(event => [event.kind, event.label, event.activityId]), [["Sprawdzenie", "Fe", "a3"]]);
+  assert.equal((await b.loadPlan(2026)).state.approved.entries.filter(row => row.doneDate).length, 1);
+  assert.deepEqual((await getDoc(doc(op(),"wzorcowanie","old"))).data(), legacy);
+});
