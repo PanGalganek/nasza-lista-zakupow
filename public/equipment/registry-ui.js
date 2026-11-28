@@ -1,5 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=41";
-import { editDevice, needsDetails } from "./registry-model.js?v=41";
+import { icon } from "../modules/icons.js?v=42";
+import { activityLabel, searchText } from "./model.js?v=42";
+import { editDevice, needsDetails } from "./registry-model.js?v=42";
 
 const get = id => document.getElementById(id);
 const sort = new Intl.Collator("pl", { numeric: true });
@@ -9,22 +10,21 @@ function el(tag, text, className) {
   if (className) node.className = className;
   return node;
 }
-function btn(text, action) {
-  const control = el("button", text, "lab-button");
+function btn(text, action, symbol, className = "lab-button") {
+  const control = el("button", text, className);
+  if (symbol) control.prepend(icon(symbol));
   control.type = "button";
   control.onclick = action;
   return control;
 }
-function field(label, input) {
-  const control = el("label", label);
-  control.append(input);
-  return control;
-}
-
-export function registryPanel(api, canWrite) {
+export function registryPanel(api, canWrite, canDelete) {
   let state = { equipment: {} };
-  let opened, pending = false;
+  let opened, removal, pending = false;
   const dialog = get("device-dialog");
+  const removeDialog = get("device-remove-dialog");
+  const removeButton = get("device-remove-confirm");
+  const removeCancel = get("device-remove-cancel");
+  const agreement = get("device-remove-agreement");
   const message = get("eq-message");
 
   function report(text, error = false) {
@@ -48,38 +48,83 @@ export function registryPanel(api, canWrite) {
       article.dataset.deviceId = device.id;
       const info = el("div", "", "lab-stack");
       const header = el("div", "", "lab-actions");
-      header.append(el("h3", device.name), el("span", device.status === "active" ? "Aktywny" : "Wycofany", "lab-chip"));
+      header.append(el("h3", device.name), el("span", device.status === "active" ? "Aktywny" : "Karta historyczna", "lab-chip"));
       if (needsDetails(device)) header.append(el("span", "Do uzupełnienia", "lab-chip"));
       info.append(header, el("p", device.number || "Brak numeru ewidencyjnego", "muted"));
       if (device.notes) info.append(el("p", device.notes, "registry-notes"));
-      if (device.mergedInto && state.equipment[device.mergedInto]) info.append(el("p", "Połączono z: " + state.equipment[device.mergedInto].name, "muted"));
+      const target = device.mergedInto && state.equipment[device.mergedInto];
+      if (target) info.append(el("p", "Połączono z: " + target.name, "muted"));
+      else if (device.mergedInto) info.append(el("p", "Karta docelowa dawnego połączenia została usunięta.", "muted"));
       const activities = el("ul", "", "activity-list");
       for (const row of device.activities) activities.append(el("li", activityLabel(row) + (row.active ? "" : " · Nieaktywna")));
       info.append(activities);
-      const actions = el("div", "", "lab-actions");
-      if (canWrite()) {
-        actions.append(btn("Edytuj", () => edit(device)),
-          btn(device.status === "active" ? "Wycofaj" : "Przywróć", () => changeStatus(device)));
-        if (device.status === "active" && all.some(row => row.id !== device.id && row.status === "active")) {
-          actions.append(btn("Połącz", () => merge(device)));
-        }
+      article.append(info);
+      if (canWrite() && device.status === "active") {
+        const actions = el("div", "", "device-actions");
+        actions.append(btn("Edytuj", () => edit(device), "edit"));
+        if (canDelete()) actions.append(btn("Usuń", () => requestRemoval(device), "trash", "lab-button device-delete"));
+        article.append(actions);
       }
-      article.append(info, actions);
       return article;
     }));
     if (!rows.length) get("devices").append(el("p", "Brak urządzeń dla wybranych filtrów.", "lab-empty"));
   }
 
-  async function changeStatus(device) {
-    if (pending || (device.status === "active" && !confirm("Wycofać urządzenie „" + device.name + "”?"))) return;
-    pending = true;
+  async function requestRemoval(device) {
+    if (pending || !canDelete()) return;
+    const request = removal = { device };
+    const terms = get("device-remove-terms");
+    get("device-remove-name").textContent = device.name;
+    get("device-remove-number").textContent = device.number ? "Numer ewidencyjny: " + device.number : "Brak numeru ewidencyjnego";
+    get("device-remove-error").textContent = "";
+    terms.textContent = "Sprawdzanie niewykonanych terminów…";
+    agreement.checked = false;
+    agreement.disabled = removeButton.disabled = true;
+    removeDialog.showModal();
     try {
-      const status = device.status === "active" ? "withdrawn" : "active";
-      await api.saveDevice({ ...device, status, mergedInto: status === "active" ? "" : device.mergedInto }, device);
-      report(status === "withdrawn" ? "Wycofano urządzenie." : "Przywrócono urządzenie.");
-    } catch (error) { report(error.message, true); }
-    finally { pending = false; }
+      const pendingTerms = await api.hasPendingTerms(device.id);
+      if (removal !== request || !removeDialog.open) return;
+      terms.textContent = pendingTerms
+        ? "Urządzenie ma niewykonane terminy. Po potwierdzeniu zostaną anulowane we wszystkich latach."
+        : "Brak niewykonanych terminów w zapisanych planach.";
+      agreement.disabled = false;
+    } catch {
+      if (removal === request && removeDialog.open) terms.textContent = "Nie udało się sprawdzić harmonogramów. Zamknij okno i spróbuj ponownie.";
+    }
   }
+
+  async function removeDevice() {
+    if (pending || !canDelete() || !agreement.checked || agreement.disabled) return;
+    pending = true;
+    removeButton.disabled = removeCancel.disabled = agreement.disabled = true;
+    get("device-remove-error").textContent = "";
+    let conflict = false;
+    try {
+      await api.deleteDevice(removal.device);
+      if (removeDialog.open) {
+        removeDialog.close();
+        get("filter").focus({ preventScroll: true });
+      }
+      report("Usunięto urządzenie.");
+    } catch (error) {
+      conflict = error.status === 409;
+      if (removeDialog.open) get("device-remove-error").textContent = error.message;
+      else report(error.message, true);
+    } finally {
+      pending = false;
+      removeCancel.disabled = false;
+      agreement.disabled = conflict;
+      removeButton.disabled = conflict || !agreement.checked;
+    }
+  }
+
+  agreement.onchange = () => { removeButton.disabled = !agreement.checked; };
+  removeCancel.onclick = () => { if (!pending) removeDialog.close(); };
+  removeDialog.oncancel = event => { if (pending) event.preventDefault(); };
+  get("device-remove-form").onsubmit = event => {
+    event.preventDefault();
+    if (removeDialog.open && removal && !removeButton.disabled) removeDevice();
+  };
 
   function append(activity) {
     const item = get("device-activity-template").content.firstElementChild.cloneNode(true);
@@ -144,53 +189,27 @@ export function registryPanel(api, canWrite) {
       };
     });
     try {
-      await api.saveDevice(editDevice(opened, input, crypto.randomUUID()), opened);
+      const value = editDevice(opened, input);
+      if (opened) await api.saveDevice(value, opened);
+      else await api.createDevice(value);
       dialog.close();
       report("Zapisano sprzęt.");
     } catch (error) { get("form-error").textContent = error.message; }
     finally { pending = get("save-device").disabled = false; }
   };
 
-  function selectOptions(select, items, previous) {
-    select.replaceChildren(...items.map(([value, label]) => new Option(label, value)));
-    if (items.some(([key]) => key === previous)) select.value = previous;
-  }
-
-  function picker(title, build) {
-    const prompt = el("dialog", "", "lab-dialog");
-    const content = el("div", "", "lab-stack panel");
-    const error = el("p", "", "form-error");
-    content.append(el("h2", title));
-    const footer = el("div", "", "lab-actions");
-    let writing = false;
-    const run = async action => {
-      if (writing) return;
-      writing = true;
-      const controls = [...prompt.querySelectorAll("button,select")];
-      controls.forEach(control => control.disabled = true);
-      try { await action(); prompt.close(); }
-      catch (e) { error.textContent = e.message; }
-      finally { writing = false; controls.forEach(control => control.disabled = false); }
-    };
-    build(content, footer, run, error);
-    footer.append(btn("Anuluj", () => { if (!writing) prompt.close(); }));
-    content.append(error, footer);
-    prompt.append(content);
-    get("equipmentV38").append(prompt);
-    prompt.oncancel = event => { if (writing) event.preventDefault(); };
-    prompt.onclose = () => prompt.remove();
-    prompt.showModal();
-  }
-
-  function merge(source) {
-    picker("Połącz karty sprzętu", (content, footer, run) => {
-      const target = el("select");
-      selectOptions(target, sorted().filter(row => row.id !== source.id && row.status === "active")
-        .map(row => [row.id, row.name + (row.number ? " · " + row.number : "")]));
-      content.append(el("p", "Karta „" + source.name + "” trafi do archiwum. Jej dotychczasowe terminy i wykonania zachowają powiązania."), field("Karta docelowa", target));
-      footer.append(btn("Połącz", () => run(() => api.mergeDevices(source, state.equipment[target.value]))));
-    });
-  }
-
-  return { show(value) { state = value; render(); }, edit, reset() { state = { equipment: {} }; if (dialog.open) dialog.close(); } };
+  return {
+    show(value) {
+      state = value;
+      if (!canDelete() && removeDialog.open && !pending) removeDialog.close();
+      render();
+    },
+    edit,
+    reset() {
+      state = { equipment: {} };
+      removal = undefined;
+      if (dialog.open) dialog.close();
+      if (removeDialog.open) removeDialog.close();
+    },
+  };
 }

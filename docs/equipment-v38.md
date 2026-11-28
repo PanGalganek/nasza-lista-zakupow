@@ -61,3 +61,27 @@ Skrypt [equipment-v38-migrate.mjs](../scripts/equipment-v38-migrate.mjs) działa
 6. Przed aktywacją awaria pozostawia `preparing`; można uzupełnić przygotowanie i ponowić weryfikację bez otwierania zapisów v37. Po aktywacji użyć `pause`, zachować rozszerzone reguły i wszystkie dane. Zgodny frontend v38 umożliwia odczyt nowych wykonanych czynności. v37 może tymczasowo obsługiwać pozostałe moduły i pokazywać stary rejestr tylko do odczytu. Po naprawie i teście na nowej kopii użyć `resume`. Nigdy nie nadpisywać produkcji starą pełną kopią.
 
 Każde polecenie wymaga argumentu `--project`. Polecenia `capture`, `dry-run` i `audit` wykonują wyłącznie odczyty. Plik porównania zapisuje się opcjonalnym `--output` poza Git. Na potrzeby testów można uruchomić [próbę integracyjną](../tests/equipment-release-rehearsal.mjs) w emulatorze `demo-elab-ui`, podając pełną prywatną kopię, kopię porównawczą i ścieżkę raportu. Próba używa wyłącznie lokalnego emulatora Firestore. Dla lokalnych odczytów po wyczyszczeniu testu źródło jest stabilne. Produkcyjny eksport stosuje wspólny czas odczytu wszystkich kolekcji.
+
+## Usuwanie sprzętu w PWA v42
+
+Utworzenie karty nadaje identyfikator `eqr-<nowa rewizja>`. Edycja i usunięcie zwiększają tę samą rewizję o jeden w transakcji z kartą. Starsze identyfikatory pozostają ważne dla istniejących dokumentów. Reguły dopuszczają tworzenie karty wyłącznie pod identyfikatorem wynikającym z następnej rewizji. Próba edycji nieistniejącej karty kończy się konfliktem.
+
+Usunięcie wymaga potwierdzenia w rejestrze. Niezmienne wiersze zatwierdzonych planów i istniejące `equipmentLinks` nadal dokumentują pierwotne przypisania. Po potwierdzeniu braku karty przez Firestore jej niewykonane terminy są wyłączone z realizacji, zaległości i kopiowania. Reguły wymagają istnienia urządzenia przy planowaniu i odhaczaniu. Realizacja historyczna pobiera nazwę, numer i czynność z istniejącego zdarzenia powiązanego z wykonaniem. Brak połączenia lub błąd odczytu nie rozstrzyga o istnieniu urządzenia.
+
+| Operacja v42 | Wywołania reguł dla zapisu bez buforowania | Odczyty klienta w transakcji |
+| --- | --- | --- |
+| Utworzenie lub edycja karty | karta do 5, rewizja do 4 | 2 |
+| Usunięcie karty | karta do 6, rewizja do 5 | 2 |
+
+Jedno usunięcie obejmuje skasowanie karty i aktualizację istniejącej rewizji. Liczba lat, terminów i powiązań nie zwiększa rozmiaru tej transakcji. [Limity wywołań reguł](https://firebase.google.com/docs/firestore/security/rules-conditions#access_call_limits)
+
+### Publikacja i tryb awaryjny
+
+1. Wykonać świeżą kopię Firestore, odtworzyć ją w emulatorze i odnotować bieżącą rewizję rejestru. Sprawdzić zgodność reguł, plików obu hostingów i ścieżki aktualizacji PWA. Przed scaleniem wstrzymać automatyczne wdrożenia, zachowując kontrole CI.
+2. Uzgodnić krótkie okno aktualizacji rejestru. Opublikować reguły v42 i potwierdzić ich propagację przy wyłączonym usuwaniu. Brak `allowDeviceDelete` na istniejącym dokumencie `equipmentState/cutover` oznacza wyłączenie. Klient v41 odczytuje istniejące dane, ale jego operacja dodania karty zostanie odrzucona, ponieważ używa starego formatu identyfikatorów.
+3. Opublikować frontend v42 na obu hostingach. Zweryfikować pliki, zwykłe odświeżenie, zgodność odczytów i brak przycisku usuwania przy wyłączonej funkcji. Sprawdzić, czy automatyzacja po jej przywróceniu publikuje zaakceptowane reguły i frontend.
+4. Po kontroli i wyłącznie w ramach zaakceptowanego wdrożenia uprawniony administrator może ustawić `allowDeviceDelete: true` w dokumencie `equipmentState/cutover`, zachowując pozostałe pola. Przy awarii zmienić wyłącznie tę flagę na `false`. Interfejs wyłącza usuwanie, a reguły blokują je również w już otwartych lub nieaktualnych klientach. Ten sam frontend nadal odczytuje historię v42 i obsługuje pozostałe operacje. Po pierwszym usunięciu zachować reguły v42 i frontend zgodny z odczytem wykonań bez karty.
+
+### Odtwarzanie kopii po rozpoczęciu pracy na v42
+
+Przed odtworzeniem administrator powinien wstrzymać zapisy modułu stanem `paused`, potwierdzić blokadę i odnotować najwyższą potwierdzoną rewizję rejestru. Odtwarzać wyłącznie wskazane pola lub dokumenty. Zachować aktualne rewizje rejestru i zmodyfikowanych kart, wszystkie nowsze wykonania i dziennik. Sprawdzić różnice przed odtworzeniem karty z kopii, aby nie cofnąć świadomego usunięcia. Jeżeli trzeba odtworzyć sam dokument rewizji, jego wartość musi uwzględniać najwyższą rewizję potwierdzoną w stanie sprzed incydentu lub w nowszych kopiach. Jeżeli tej wartości nie da się wiarygodnie ustalić, pozostawić zapisy modułu wstrzymane do czasu rozstrzygnięcia. Administrator działający przez IAM omija reguły klienta, dlatego przywrócenie niższej rewizji z pełnej starszej kopii unieważniłoby ochronę przed ponownym nadaniem identyfikatora.

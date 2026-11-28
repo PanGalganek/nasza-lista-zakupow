@@ -676,7 +676,7 @@ service cloud.firestore {
     }
     function eqHistory(id, data) {
       let result = getAfter(eqResultPath(data.year, data.key)).data;
-      let dev = get(equipmentDevicePath(data.device)).data;
+      let dev = getAfter(equipmentDevicePath(data.device)).data;
       let act = eqActivity(dev, data.activity);
       return data.keys().hasOnly(['year','key','device','activity','term','month','action','beforeDate','beforeNotes','date','notes',
           'revision','at','name','number','kind','label'])
@@ -695,10 +695,22 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/wzorcowanie/$(id))
         && eqHasActivity(getAfter(equipmentDevicePath(data.device)).data, data.activity);
     }
+    function equipmentDeleteEnabled() {
+      return get(/databases/$(database)/documents/equipmentState/cutover).data.get('allowDeviceDelete', false) == true;
+    }
     function eqAdvanceRegistry(data) {
+      let card = equipmentDevicePath(data.device);
       return data.keys().hasOnly(['revision','device']) && equipmentRevision(data)
-        && equipmentId(data.device) && data.revision == resource.data.revision + 1
-        && getAfter(equipmentDevicePath(data.device)).data.registry == data.revision;
+        && data.revision <= 9007199254740991 && equipmentId(data.device) && data.revision == resource.data.revision + 1
+        && (existsAfter(card)
+          ? getAfter(card).data.registry == data.revision
+          : equipmentDeleteEnabled() && get(card).data.status == 'active');
+    }
+    function eqDeleteDevice(id) {
+      let before = get(equipmentClock()).data;
+      let after = getAfter(equipmentClock()).data;
+      return resource.data.status == 'active' && equipmentDeleteEnabled() && !existsAfter(equipmentDevicePath(id))
+        && after.device == id && after.revision == before.revision + 1;
     }
 
     match /equipmentState/cutover {
@@ -711,12 +723,15 @@ service cloud.firestore {
     match /equipmentDevices/{id} {
       allow read: if activeUser();
       allow create: if equipmentWrite() && equipmentId(id) && equipmentDevice(request.resource.data)
-        && request.resource.data.revision == 1 && request.resource.data.mergedInto == '';
+        && request.resource.data.revision == 1 && request.resource.data.status == 'active' && request.resource.data.mergedInto == ''
+        && id == 'eqr-' + string(request.resource.data.registry)
+        && getAfter(equipmentClock()).data.device == id;
       allow update: if equipmentWrite() && equipmentDevice(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.nextActivity >= resource.data.nextActivity
-        && (request.resource.data.mergedInto == resource.data.mergedInto || request.resource.data.mergedInto == ''
-          || (request.resource.data.mergedInto != id
-            && getAfter(equipmentDevicePath(request.resource.data.mergedInto)).data.status == 'active'));
+        && getAfter(equipmentClock()).data.device == id
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.mergedInto == resource.data.mergedInto;
+      allow delete: if equipmentWrite() && eqDeleteDevice(id);
     }
     match /equipmentLinks/{id} {
       allow read: if activeUser();

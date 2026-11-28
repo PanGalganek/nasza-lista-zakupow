@@ -29,20 +29,20 @@ import {
   where,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
-import { createAuthModule } from "./modules/auth.js?v=41";
-import { createCalendarModule } from "./modules/calendar.js?v=41";
-import { createChemicalsModule } from "./modules/chemicals.js?v=41";
-import { createEquipmentV38 } from "./modules/equipment-v38.js?v=41";
-import { createInventoryModule } from "./modules/inventory-ui.js?v=41";
-import { mountInventoryHistory } from "./modules/inventory-history.js?v=41";
-import { mountInventoryStatistics } from "./modules/inventory-statistics.js?v=41";
-import { mountInventoryRecipes } from "./modules/inventory-recipes.js?v=41";
-import { mountInventoryTheory } from "./modules/inventory-theory.js?v=41";
-import { mountInventoryOrders } from "./modules/inventory-orders.js?v=41";
-import { createScheduleModule } from "./modules/schedule.js?v=41";
-import { byId, notify, runSafely } from "./modules/ui.js?v=41";
-import { bindShell, buildShell, renderShell, syncFilters } from "./modules/shell.js?v=41";
-import { createNavigation } from "./modules/navigation.js?v=41";
+import { createAuthModule } from "./modules/auth.js?v=42";
+import { createCalendarModule } from "./modules/calendar.js?v=42";
+import { createChemicalsModule } from "./modules/chemicals.js?v=42";
+import { createEquipmentV38 } from "./modules/equipment-v38.js?v=42";
+import { createInventoryModule } from "./modules/inventory-ui.js?v=42";
+import { mountInventoryHistory } from "./modules/inventory-history.js?v=42";
+import { mountInventoryStatistics } from "./modules/inventory-statistics.js?v=42";
+import { mountInventoryRecipes } from "./modules/inventory-recipes.js?v=42";
+import { mountInventoryTheory } from "./modules/inventory-theory.js?v=42";
+import { mountInventoryOrders } from "./modules/inventory-orders.js?v=42";
+import { createScheduleModule } from "./modules/schedule.js?v=42";
+import { byId, notify, runSafely } from "./modules/ui.js?v=42";
+import { bindShell, buildShell, renderShell, syncFilters } from "./modules/shell.js?v=42";
+import { createNavigation } from "./modules/navigation.js?v=42";
 
 const firebaseConfig = {
   apiKey: "AIzaSyANS8FT-mgc8D1kR-WXlhzjEvufveMMeM8",

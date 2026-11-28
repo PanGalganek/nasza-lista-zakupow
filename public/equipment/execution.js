@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=41";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=41";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=41";
+import { activityLabel, searchText } from "./model.js?v=42";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=42";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=42";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -43,6 +43,7 @@ export function executionView(api) {
   let busy = false;
   let requestEpoch = 0;
   let loading = false;
+  let refreshPending = false;
   let loaded = false;
   let failed = false;
   let historyKey;
@@ -121,13 +122,16 @@ export function executionView(api) {
       ? (isOverdue(entry, selection.year, current) ? "Zaległe" : "Do wykonania")
       : "Wykonano " + dateText(entry.doneDate) + " · " + executionTiming(entry, selection.year);
     info.append(node("span", status, "pill " + (entry.doneDate ? "approved" : isOverdue(entry, selection.year, current) ? "manual" : "")));
-    if (device.status === "withdrawn") info.append(node("small", "Sprzęt wycofany"));
+    if (device.status === "withdrawn") info.append(node("small", "Sprzęt usunięty"));
     if (entry.doneNotes) info.append(node("p", entry.doneNotes, "registry-notes"));
     const controls = node("div", undefined, "actions");
-    if (entry.doneDate) {
-      controls.append(button("Zmień wykonanie", () => openDialog(entry, "correct")), button("Cofnij odhaczenie", () => openDialog(entry, "undo")));
-    } else controls.append(button("Odhacz", () => openDialog(entry, "complete")));
-    card.append(info, controls);
+    card.append(info);
+    if (Object.hasOwn(equipment, entry.deviceId)) {
+      if (entry.doneDate) {
+        controls.append(button("Zmień wykonanie", () => openDialog(entry, "correct")), button("Cofnij odhaczenie", () => openDialog(entry, "undo")));
+      } else controls.append(button("Odhacz", () => openDialog(entry, "complete")));
+      card.append(controls);
+    }
     return card;
   }
 
@@ -178,7 +182,7 @@ export function executionView(api) {
   function renderHistoryOptions(chosen = get("history-device").value) {
     const devices = Object.values(equipment).sort((a, b) => collator.compare(equipmentText(a), equipmentText(b)) || collator.compare(a.id, b.id));
     options(get("history-device"), [["", "Wszystkie urządzenia w wybranym roku"],
-      ...devices.map(device => [device.id, equipmentText(device) + (device.status === "withdrawn" ? " · wycofany" : "")])], equipment[chosen] ? chosen : "");
+      ...devices.map(device => [device.id, equipmentText(device) + (device.status === "withdrawn" ? " · usunięty" : "")])], equipment[chosen] ? chosen : "");
   }
 
   function render() {
@@ -268,18 +272,20 @@ export function executionView(api) {
   }
 
   async function refresh() {
-    if (loading || busy) return;
+    if (busy) return;
+    if (loading) { refreshPending = true; return; }
     const epoch = requestEpoch;
     loading = true;
     try {
-      const latest = await loadExecution();
+      const latest = await loadExecution(true);
       if (epoch !== requestEpoch) return;
       const next = currentPeriod();
       const changed = next.year !== current.year || next.month !== current.month
-        || latest.map(plan => plan.year + ":" + plan.revision).join() !== plans.map(plan => plan.year + ":" + plan.revision).join();
+        || latest.map(plan => [plan.year, plan.revision, plan.entries.length].join(":")).join() !==
+          plans.map(plan => [plan.year, plan.revision, plan.entries.length].join(":")).join();
       current = next;
       if (followCurrent) selection = current;
-      if (changed || !loaded) {
+      if (changed || !loaded || latest.some(plan => plan.entries.some(entry => entry.doneDate && !Object.hasOwn(equipment, entry.deviceId)))) {
         plans = latest;
         render();
       } else if (historyVisible()) refreshHistory();
@@ -295,6 +301,10 @@ export function executionView(api) {
       report(error.message, true);
     } finally {
       loading = false;
+      if (refreshPending) {
+        refreshPending = false;
+        refresh();
+      }
     }
   }
 
@@ -379,7 +389,7 @@ export function executionView(api) {
     reset() {
       equipment = assignments = {};
       plans = [];
-      loaded = false;
+      loaded = refreshPending = false;
       historyKey = source = undefined;
       requestEpoch++;
       if (dialog.open) dialog.close();

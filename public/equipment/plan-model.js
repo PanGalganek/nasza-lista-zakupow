@@ -1,4 +1,4 @@
-import { RegistryError } from "./registry-model.js?v=41";
+import { RegistryError } from "./registry-model.js?v=42";
 
 export const monthlyNames = ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
   "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"];
@@ -50,7 +50,7 @@ function validateEntries(input, plan, equipment) {
     const device = Object.hasOwn(equipment, row.deviceId) ? equipment[row.deviceId] : null;
     const activity = device?.activities.find(item => item.id === row.activityId);
     const saved = previous.get(row.id);
-    if (!activity || (saved && (saved.deviceId !== row.deviceId || saved.activityId !== row.activityId))
+    if ((!activity && !saved?.doneDate) || (saved && (saved.deviceId !== row.deviceId || saved.activityId !== row.activityId))
         || (!saved && (device.status !== "active" || !activity.active))) {
       throw new RegistryError("Sprzęt lub czynność nie są dostępne dla tego terminu.");
     }
