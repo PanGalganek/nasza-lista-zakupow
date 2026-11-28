@@ -1,5 +1,5 @@
-import { searchText } from "./model.js?v=39";
-import { editDevice, needsDetails } from "./registry-model.js?v=39";
+import { activityLabel, searchText } from "./model.js?v=40";
+import { editDevice, needsDetails } from "./registry-model.js?v=40";
 
 const get = id => document.getElementById(id);
 const sort = new Intl.Collator("pl", { numeric: true });
@@ -22,7 +22,7 @@ function field(label, input) {
 }
 
 export function registryPanel(api, openHistory, canWrite) {
-  let state = { equipment: {}, mapping: { assignments: {} } };
+  let state = { equipment: {} };
   let opened, pending = false;
   const dialog = get("device-dialog");
   const message = get("eq-message");
@@ -54,7 +54,7 @@ export function registryPanel(api, openHistory, canWrite) {
       if (device.notes) info.append(el("p", device.notes, "registry-notes"));
       if (device.mergedInto && state.equipment[device.mergedInto]) info.append(el("p", "Połączono z: " + state.equipment[device.mergedInto].name, "muted"));
       const activities = el("ul", "", "activity-list");
-      for (const row of device.activities) activities.append(el("li", row.kind + (row.label ? " · " + row.label : "") + (row.active ? "" : " · Nieaktywna")));
+      for (const row of device.activities) activities.append(el("li", activityLabel(row) + (row.active ? "" : " · Nieaktywna")));
       info.append(activities);
       const actions = el("div", "", "lab-actions");
       actions.append(btn("Historia", () => openHistory(device.id)));
@@ -82,44 +82,50 @@ export function registryPanel(api, openHistory, canWrite) {
     finally { pending = false; }
   }
 
-  function append(row) {
-    const item = el("div", "", "entry activity-row");
-    item.dataset.activityId = row?.id ?? "";
-    const inputs = el("div", "", "fields");
-    const kind = el("input");
-    kind.setAttribute("list", "activity-kinds");
-    kind.value = row?.kind ?? "";
-    kind.required = true;
-    kind.maxLength = 80;
-    const label = el("input");
-    label.type = "text";
-    label.value = row?.label ?? "";
-    label.maxLength = 150;
-    inputs.append(field("Rodzaj czynności", kind), field("Opis (opcjonalnie)", label));
-    item.append(inputs);
-    const active = el("input");
-    active.type = "checkbox";
-    active.checked = row?.active ?? true;
-    const check = field("Aktywna", active);
-    check.className = "check";
-    item.append(check);
-    if (!row) item.append(btn("Usuń wiersz", () => item.remove()));
+  function append(activity) {
+    const item = get("device-activity-template").content.firstElementChild.cloneNode(true);
+    item.dataset.activityId = activity?.id ?? "";
+    const kind = item.querySelector('[name="activity-kind"]');
+    const custom = item.querySelector('[name="activity-custom-kind"]');
+    const prescribed = [...kind.options].some(option => option.value !== "custom" && option.value === activity?.kind);
+    kind.value = !activity ? "" : prescribed ? activity.kind : "custom";
+    if (activity && !prescribed) custom.value = activity.kind;
+    item.querySelector('[name="activity-label"]').value = activity?.label ?? "";
+    item.querySelector('[name="activity-active"]').checked = activity?.active ?? true;
+    function syncCustomKind() {
+      const show = kind.value === "custom";
+      custom.closest("label").hidden = custom.disabled = !show;
+      custom.required = show;
+    }
+    syncCustomKind();
+    kind.onchange = () => {
+      syncCustomKind();
+      if (!custom.disabled) custom.focus();
+    };
+    const remove = item.querySelector("[data-remove-activity]");
+    remove.hidden = Boolean(activity);
+    remove.onclick = () => {
+      item.remove();
+      get("add-activity").focus();
+    };
     get("activity-rows").append(item);
+    return kind;
   }
 
   function edit(device) {
     if (!canWrite()) return;
     opened = device;
     get("dialog-title").textContent = device ? "Edytuj sprzęt" : "Dodaj sprzęt";
-    get("device-id").textContent = "";
     for (const key of ["name", "number", "notes"]) get("device-" + key).value = device?.[key] ?? "";
     get("activity-rows").replaceChildren();
     for (const row of device?.activities ?? []) append(row);
     get("form-error").textContent = "";
     dialog.showModal();
+    dialog.querySelector(".device-editor-body").scrollTop = 0;
+    get("device-name").focus();
   }
 
-  get("add-activity").onclick = () => append();
+  get("add-activity").onclick = () => append().focus();
   get("cancel-device").onclick = get("close-dialog").onclick = () => { if (!pending) dialog.close(); };
   get("query").oninput = get("filter").onchange = render;
   dialog.oncancel = event => { if (pending) event.preventDefault(); };
@@ -130,8 +136,13 @@ export function registryPanel(api, openHistory, canWrite) {
     const input = { action: "upsert", deviceId: opened?.id ?? null };
     for (const key of ["name","number","notes"]) input[key] = get("device-" + key).value;
     input.activities = [...get("activity-rows").children].map(row => {
-      const [kind, label, active] = row.querySelectorAll("input");
-      return { id: row.dataset.activityId || null, kind: kind.value, label: label.value, active: active.checked };
+      const kind = row.querySelector('[name="activity-kind"]').value;
+      return {
+        id: row.dataset.activityId || null,
+        kind: kind === "custom" ? row.querySelector('[name="activity-custom-kind"]').value : kind,
+        label: row.querySelector('[name="activity-label"]').value,
+        active: row.querySelector('[name="activity-active"]').checked,
+      };
     });
     try {
       await api.saveDevice(editDevice(opened, input, crypto.randomUUID()), opened);
@@ -182,43 +193,5 @@ export function registryPanel(api, openHistory, canWrite) {
     });
   }
 
-  get("equipmentLinksButton").onclick = async () => {
-    try {
-      const { sources } = await api.loadSource();
-      if (!sources.length) { report("Brak pozycji źródłowych."); return; }
-      picker("Przypisania pozycji źródłowych", (content, footer, run) => {
-        const source = el("select");
-        const device = el("select");
-        const activity = el("select");
-        const original = el("p", "", "lab-muted");
-        const rows = [...sources].sort((a, b) => sort.compare(a.name, b.name));
-        const reference = () => state.mapping.assignments[source.value];
-        selectOptions(source, rows.map(row => [row.id, row.name + " · " + row.month]));
-        function listActivities() {
-          const target = state.equipment[device.value];
-          selectOptions(activity, target?.activities.map(row => [row.id, row.kind + (row.label ? " · " + row.label : "")]) ?? [], reference()?.activityId);
-        }
-        function selectedSource() {
-          const row = rows.find(row => row.id === source.value);
-          original.textContent = "Miesiąc planowany: " + row.month + " · wykonanie: " + (row.doneDate || "brak daty");
-          selectOptions(device, sorted().filter(row => row.status === "active" || row.id === reference()?.groupId)
-            .map(row => [row.id, row.name + (row.number ? " · " + row.number : "")]), reference()?.groupId);
-          listActivities();
-        }
-        source.onchange = selectedSource;
-        device.onchange = listActivities;
-        selectedSource();
-        content.append(field("Pozycja źródłowa", source), original, field("Urządzenie", device), field("Czynność", activity));
-        if (canWrite()) footer.append(
-          btn("Zapisz przypisanie", () => run(() => {
-            if (!device.value || !activity.value) throw new Error("Wybierz urządzenie i czynność.");
-            return api.linkSource(source.value, device.value, activity.value, reference()?.revision ?? 0);
-          })),
-          btn("Rozdziel do nowej karty", () => run(() => api.splitSource(rows.find(row => row.id === source.value), reference()?.revision ?? 0))),
-        );
-      });
-    } catch (error) { report(error.message, true); }
-  };
-
-  return { show(value) { state = value; render(); }, edit, reset() { state = { equipment: {}, mapping: { assignments: {} } }; if (dialog.open) dialog.close(); } };
+  return { show(value) { state = value; render(); }, edit, reset() { state = { equipment: {} }; if (dialog.open) dialog.close(); } };
 }

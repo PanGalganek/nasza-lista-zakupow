@@ -446,6 +446,14 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 :is(.exec-fold,.plan-source) summary { font-weight: 700; padding-block: 8px; cursor: pointer; }
 #equipmentV38 dialog { margin: auto; width: min(720px,calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 15px; border: 1px solid var(--lab-border); border-radius: var(--lab-card-radius); color: var(--lab-text); }
 #equipmentV38 dialog::backdrop { background: #15223d66; }
+#equipmentV38 #device-dialog { overflow: hidden; }
+#equipmentV38 #device-form { max-height: calc(100dvh - 56px); grid-template-rows: auto minmax(0,1fr) auto auto; }
+#equipmentV38 .device-editor-body { min-height: 0; overflow: auto; padding: 3px; scroll-padding: 7px; scrollbar-gutter: stable; }
+#equipmentV38 .activity-row { display: grid; gap: 7px; margin: 0; min-inline-size: 0; }
+#equipmentV38 .activity-row legend { padding-inline: 4px; color: var(--lab-muted); font-size: .875rem; font-weight: 650; }
+#equipmentV38 .activity-method { align-self: start; }
+#equipmentV38 .activity-controls { justify-content: space-between; }
+#equipmentV38 #device-form .form-actions { padding-top: 8px; border-top: 1px solid var(--lab-border); }
 #equipmentV38 #copy-form { max-height: calc(100dvh - 56px); grid-template-rows: minmax(0,1fr) auto; }
 #equipmentV38 #copy-dialog { overflow: hidden; }
 #equipmentV38 .copy-body { overflow: auto; scrollbar-gutter: stable; padding: 4px; }

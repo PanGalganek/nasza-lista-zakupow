@@ -1,5 +1,6 @@
-import { copyCandidates } from "./copy-model.js?v=39";
-import { monthlyNames, validYear } from "./plan-model.js?v=39";
+import { activityLabel } from "./model.js?v=40";
+import { copyCandidates } from "./copy-model.js?v=40";
+import { monthlyNames, validYear } from "./plan-model.js?v=40";
 
 const get = id => document.getElementById("copy-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -79,7 +80,7 @@ export function copyDialog(api, onCopied) {
       field.append(name, label);
       const rows = [...activities.values()].map(({ activity, terms }) => {
         const key = device.id + ":" + activity.id;
-        const item = labelCheck(activity.kind + (activity.label ? " · " + activity.label : ""), "check copy-choice");
+        const item = labelCheck(activityLabel(activity), "check copy-choice");
         item.input.dataset.copyActivity = activity.id;
         const months = document.createElement("small");
         months.textContent = terms.map(term => term.month).sort((a, b) => a - b).map(month => monthlyNames[month - 1].toLowerCase()).join(", ");

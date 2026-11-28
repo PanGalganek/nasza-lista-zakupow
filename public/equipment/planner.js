@@ -1,11 +1,10 @@
-import { searchText } from "./model.js?v=39";
-import { copyDialog } from "./plan-copy.js?v=39";
-import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=39";
+import { activityLabel, searchText } from "./model.js?v=40";
+import { copyDialog } from "./plan-copy.js?v=40";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=40";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
 const dateLabel = value => value.split("-").reverse().join(".");
-const kindLabel = activity => activity.kind + (activity.label ? " · " + activity.label : "");
 const equipmentLabel = device => device.name + (device.number ? " · " + device.number : "");
 const matchesQuery = (value, query) => searchText(query).trim().split(/\s+/).every(word => searchText(value).includes(word));
 
@@ -122,7 +121,7 @@ export function annualPlanner(api) {
       const device = equipment[term.deviceId];
       const activity = device?.activities.find(item => item.id === term.activityId);
       return { term, device, activity, label: device ? equipmentLabel(device) : "Urządzenie niedostępne",
-        kind: activity ? kindLabel(activity) : "Czynność niedostępna" };
+        kind: activity ? activityLabel(activity) : "Czynność niedostępna" };
     }).sort((a, b) => collator.compare(a.label, b.label) || collator.compare(a.kind, b.kind));
     const kinds = [...new Set(terms.map(row => row.activity?.kind).filter(Boolean))].sort(collator.compare);
     options(get("kind"), [["", "Wszystkie czynności"], ...kinds.map(kind => [kind, kind])]);
@@ -226,10 +225,10 @@ export function annualPlanner(api) {
     get("picker-activities").hidden = get("picker-back").hidden = get("picker-confirm").hidden = false;
     const select = get("picker-activity");
     select.disabled = false;
-    const active = device.activities.filter(activity => activity.active).sort((a, b) => collator.compare(kindLabel(a), kindLabel(b)));
+    const active = device.activities.filter(activity => activity.active).sort((a, b) => collator.compare(activityLabel(a), activityLabel(b)));
     const itemOptions = active.map(activity => {
       const occupied = occupiedMonth(entries, device.id, activity.id, month);
-      const option = new Option(kindLabel(activity) + (occupied ? " · Już zaplanowano" : ""), activity.id);
+      const option = new Option(activityLabel(activity) + (occupied ? " · Już zaplanowano" : ""), activity.id);
       option.disabled = occupied;
       return option;
     });
