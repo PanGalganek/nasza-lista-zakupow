@@ -43,6 +43,7 @@ export function executionView(api) {
   let busy = false;
   let requestEpoch = 0;
   let loading = false;
+  let refreshPending = false;
   let loaded = false;
   let failed = false;
   let historyKey;
@@ -124,10 +125,13 @@ export function executionView(api) {
     if (device.status === "withdrawn") info.append(node("small", "Sprzęt usunięty"));
     if (entry.doneNotes) info.append(node("p", entry.doneNotes, "registry-notes"));
     const controls = node("div", undefined, "actions");
-    if (entry.doneDate) {
-      controls.append(button("Zmień wykonanie", () => openDialog(entry, "correct")), button("Cofnij odhaczenie", () => openDialog(entry, "undo")));
-    } else controls.append(button("Odhacz", () => openDialog(entry, "complete")));
-    card.append(info, controls);
+    card.append(info);
+    if (Object.hasOwn(equipment, entry.deviceId)) {
+      if (entry.doneDate) {
+        controls.append(button("Zmień wykonanie", () => openDialog(entry, "correct")), button("Cofnij odhaczenie", () => openDialog(entry, "undo")));
+      } else controls.append(button("Odhacz", () => openDialog(entry, "complete")));
+      card.append(controls);
+    }
     return card;
   }
 
@@ -268,18 +272,20 @@ export function executionView(api) {
   }
 
   async function refresh() {
-    if (loading || busy) return;
+    if (busy) return;
+    if (loading) { refreshPending = true; return; }
     const epoch = requestEpoch;
     loading = true;
     try {
-      const latest = await loadExecution();
+      const latest = await loadExecution(equipment);
       if (epoch !== requestEpoch) return;
       const next = currentPeriod();
       const changed = next.year !== current.year || next.month !== current.month
-        || latest.map(plan => plan.year + ":" + plan.revision).join() !== plans.map(plan => plan.year + ":" + plan.revision).join();
+        || latest.map(plan => [plan.year, plan.revision, plan.entries.length].join(":")).join() !==
+          plans.map(plan => [plan.year, plan.revision, plan.entries.length].join(":")).join();
       current = next;
       if (followCurrent) selection = current;
-      if (changed || !loaded) {
+      if (changed || !loaded || latest.some(plan => plan.entries.some(entry => entry.doneDate && !Object.hasOwn(equipment, entry.deviceId)))) {
         plans = latest;
         render();
       } else if (historyVisible()) refreshHistory();
@@ -295,6 +301,10 @@ export function executionView(api) {
       report(error.message, true);
     } finally {
       loading = false;
+      if (refreshPending) {
+        refreshPending = false;
+        refresh();
+      }
     }
   }
 
@@ -379,7 +389,7 @@ export function executionView(api) {
     reset() {
       equipment = assignments = {};
       plans = [];
-      loaded = false;
+      loaded = refreshPending = false;
       historyKey = source = undefined;
       requestEpoch++;
       if (dialog.open) dialog.close();

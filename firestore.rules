@@ -502,6 +502,9 @@ service cloud.firestore {
     function equipmentDevicePath(id) {
       return /databases/$(database)/documents/equipmentDevices/$(id);
     }
+    function equipmentDeletionPath(id) {
+      return /databases/$(database)/documents/equipmentDeletions/$(id);
+    }
     function equipmentClock() {
       return /databases/$(database)/documents/equipmentState/registry;
     }
@@ -676,7 +679,7 @@ service cloud.firestore {
     }
     function eqHistory(id, data) {
       let result = getAfter(eqResultPath(data.year, data.key)).data;
-      let dev = get(equipmentDevicePath(data.device)).data;
+      let dev = getAfter(equipmentDevicePath(data.device)).data;
       let act = eqActivity(dev, data.activity);
       return data.keys().hasOnly(['year','key','device','activity','term','month','action','beforeDate','beforeNotes','date','notes',
           'revision','at','name','number','kind','label'])
@@ -698,7 +701,27 @@ service cloud.firestore {
     function eqAdvanceRegistry(data) {
       return data.keys().hasOnly(['revision','device']) && equipmentRevision(data)
         && equipmentId(data.device) && data.revision == resource.data.revision + 1
-        && getAfter(equipmentDevicePath(data.device)).data.registry == data.revision;
+        && (existsAfter(equipmentDevicePath(data.device))
+          ? getAfter(equipmentDevicePath(data.device)).data.registry == data.revision
+          : eqDeletionForClock(data));
+    }
+    function eqDeletionForClock(data) {
+      let deletion = getAfter(equipmentDeletionPath(data.device)).data;
+      return deletion.registry == data.revision && deletion.at == request.time;
+    }
+    function eqCreateDeletion(id, data) {
+      let before = get(equipmentDevicePath(id)).data;
+      let next = getAfter(equipmentClock()).data;
+      return equipmentId(id) && data.keys().hasOnly(['operation','revision','registry','at'])
+        && equipmentToken(data.operation) && before.status == 'active' && data.revision == before.revision
+        && data.at == request.time && !existsAfter(equipmentDevicePath(id))
+        && next.device == id && next.revision == data.registry
+        && next.revision == get(equipmentClock()).data.revision + 1;
+    }
+    function eqDeleteDevice(id) {
+      let deletion = getAfter(equipmentDeletionPath(id)).data;
+      return resource.data.status == 'active' && deletion.revision == resource.data.revision && deletion.at == request.time
+        && !exists(equipmentDeletionPath(id));
     }
 
     match /equipmentState/cutover {
@@ -711,12 +734,17 @@ service cloud.firestore {
     match /equipmentDevices/{id} {
       allow read: if activeUser();
       allow create: if equipmentWrite() && equipmentId(id) && equipmentDevice(request.resource.data)
-        && request.resource.data.revision == 1 && request.resource.data.mergedInto == '';
+        && request.resource.data.revision == 1 && request.resource.data.status == 'active' && request.resource.data.mergedInto == ''
+        && !existsAfter(equipmentDeletionPath(id));
       allow update: if equipmentWrite() && equipmentDevice(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1 && request.resource.data.nextActivity >= resource.data.nextActivity
-        && (request.resource.data.mergedInto == resource.data.mergedInto || request.resource.data.mergedInto == ''
-          || (request.resource.data.mergedInto != id
-            && getAfter(equipmentDevicePath(request.resource.data.mergedInto)).data.status == 'active'));
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.mergedInto == resource.data.mergedInto;
+      allow delete: if equipmentWrite() && eqDeleteDevice(id);
+    }
+    match /equipmentDeletions/{id} {
+      allow read: if activeUser();
+      allow create: if equipmentWrite() && eqCreateDeletion(id, request.resource.data);
     }
     match /equipmentLinks/{id} {
       allow read: if activeUser();

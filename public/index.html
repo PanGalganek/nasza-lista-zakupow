@@ -181,7 +181,7 @@
             <label>Status
               <select id="filter">
                 <option value="active">Aktywne urządzenia</option>
-                <option value="withdrawn">Usunięte urządzenia</option>
+                <option value="withdrawn">Karty historyczne</option>
                 <option value="all">Wszystkie urządzenia</option>
                 <option value="needs">Wymagają uzupełnienia</option>
               </select>
@@ -307,11 +307,12 @@
   </dialog>
   <dialog id="device-remove-dialog" aria-labelledby="device-remove-title" aria-describedby="device-remove-name device-remove-number">
     <form id="device-remove-form" class="stack">
-      <h2 id="device-remove-title">Usunąć urządzenie?</h2>
+      <h2 id="device-remove-title">Usunąć urządzenie na stałe?</h2>
       <p id="device-remove-name"></p>
       <p id="device-remove-number" class="muted"></p>
-      <p>Harmonogramy, wykonania i historia zostaną zachowane.</p>
+      <p>Karta zostanie trwale usunięta z rejestru. Zapisane wykonania pozostaną dostępne.</p>
       <p id="device-remove-terms" class="muted" role="status"></p>
+      <label class="check"><input type="checkbox" id="device-remove-agreement" disabled> Potwierdzam usunięcie karty i anulowanie wszystkich jej niewykonanych terminów.</label>
       <p id="device-remove-error" class="form-error" role="alert"></p>
       <div class="actions form-actions">
         <button type="button" id="device-remove-cancel" class="lab-button" autofocus>Anuluj</button>

@@ -33,6 +33,7 @@ export function annualPlanner(api) {
   let year = initialYear();
   let month = Number(calendarDate().slice(5, 7));
   let equipment = {};
+  let deletions = new Set();
   let snapshot, entries, operation, dialogState, pickerDevice;
   let dirty = false;
   let busy = false;
@@ -73,7 +74,8 @@ export function annualPlanner(api) {
   }
 
   function visibleEntries() {
-    return entries ?? snapshot?.state.approved?.entries ?? snapshot?.state.draft?.entries ?? [];
+    const terms = entries ?? snapshot?.state.approved?.entries ?? snapshot?.state.draft?.entries ?? [];
+    return terms.filter(term => term.doneDate || !deletions.has(term.deviceId));
   }
 
   function renderButtons() {
@@ -119,8 +121,10 @@ export function annualPlanner(api) {
     get("month-total").textContent = "Zaplanowane czynności: " + counts.months[month - 1];
     const terms = current.filter(term => term.month === month).map(term => {
       const device = equipment[term.deviceId];
-      const activity = device?.activities.find(item => item.id === term.activityId);
-      return { term, device, activity, label: device ? equipmentLabel(device) : "Urządzenie niedostępne",
+      const activity = device?.activities.find(item => item.id === term.activityId)
+        ?? (term.kind ? { kind: term.kind, label: term.label ?? "" } : undefined);
+      const label = device ? equipmentLabel(device) : equipmentLabel({ name: term.deviceName ?? "Urządzenie niedostępne", number: term.number });
+      return { term, device, activity, label,
         kind: activity ? activityLabel(activity) : "Czynność niedostępna" };
     }).sort((a, b) => collator.compare(a.label, b.label) || collator.compare(a.kind, b.kind));
     const kinds = [...new Set(terms.map(row => row.activity?.kind).filter(Boolean))].sort(collator.compare);
@@ -152,8 +156,9 @@ export function annualPlanner(api) {
   function renderTerm({ term, device, activity, label, kind }) {
     const item = node("li", undefined, "entry plan-term");
     const details = node("div", undefined, "plan-term-info");
-    details.append(node("h3", device?.name ?? label), node("p", kind));
-    if (device?.number) details.append(node("p", device.number, "muted"));
+    details.append(node("h3", device?.name ?? term.deviceName ?? label), node("p", kind));
+    const number = device?.number ?? term.number;
+    if (number) details.append(node("p", number, "muted"));
     if (device?.status === "withdrawn") details.append(node("p", "Sprzęt usunięty", "muted"));
     else if (activity?.active === false) details.append(node("p", "Czynność nieaktywna", "muted"));
     details.append(node("p", term.doneDate ? "Wykonano " + dateLabel(term.doneDate) : "Do wykonania",
@@ -163,7 +168,7 @@ export function annualPlanner(api) {
     const actions = node("div", undefined, "actions plan-row-actions");
     if (entries) {
       const move = button("Zmień miesiąc", () => openDialog(term, label, kind, true), "Zmień miesiąc · " + label + " · " + kind);
-      move.disabled = busy || conflict || device?.status === "withdrawn" || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
+      move.disabled = busy || conflict || device?.status !== "active" || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
       const remove = button("Usuń z planu", () => {
         if (!busy && !conflict && confirm("Usunąć z planu: " + label + " · " + kind + "?")) {
           if (change(entries.filter(item => item.id !== term.id || item.doneDate))) {
@@ -174,7 +179,7 @@ export function annualPlanner(api) {
       }, "Usuń z planu · " + label + " · " + kind);
       remove.disabled = busy || conflict;
       actions.append(move, remove);
-    } else if (snapshot.state.approved) {
+    } else if (snapshot.state.approved && device) {
       const complete = button("Wpisz wykonanie", () => openDialog(term, label, kind, false), "Wpisz wykonanie · " + label + " · " + kind);
       complete.disabled = busy;
       actions.append(complete);
@@ -262,7 +267,7 @@ export function annualPlanner(api) {
     const loadingYear = year;
     const epochAtLoad = epoch;
     try {
-      const latest = await loadPlan(loadingYear);
+      const latest = await loadPlan(loadingYear, equipment);
       if (epochAtLoad !== epoch || year !== loadingYear || busy || (snapshot && latest.revision < snapshot.revision)) return;
       refreshFailed = false;
       if (reset || !snapshot || latest.revision > snapshot.revision) {
@@ -278,6 +283,9 @@ export function annualPlanner(api) {
           conflict = false;
           if (reset) message("");
         }
+        render();
+      } else if (!entries && visibleEntries().some(term => term.doneDate && !Object.hasOwn(equipment, term.deviceId))) {
+        snapshot = latest;
         render();
       } else renderButtons();
     } catch (error) {
@@ -386,8 +394,8 @@ export function annualPlanner(api) {
       message("Dodano termin do zmian roboczych.");
     }
   };
-  get("save").onclick = () => persist({ action: "draft", entries });
-  get("approve").onclick = () => persist({ action: "approve", entries });
+  get("save").onclick = () => persist({ action: "draft", entries: visibleEntries() });
+  get("approve").onclick = () => persist({ action: "approve", entries: visibleEntries() });
   get("dialog-cancel").onclick = () => dialog.close();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
   get("dialog-form").onsubmit = async event => {
@@ -433,8 +441,9 @@ export function annualPlanner(api) {
   });
 
   return {
-    show(nextEquipment) {
+    show(nextEquipment, removed = new Set()) {
       equipment = nextEquipment;
+      deletions = removed;
       render();
       if (!picker.open) return;
       if (!pickerDevice) renderDevicePicker();
@@ -449,6 +458,7 @@ export function annualPlanner(api) {
       epoch++;
       snapshot = entries = undefined;
       equipment = {};
+      deletions = new Set();
       dirty = conflict = refreshFailed = sourceLoaded = false;
       if (picker.open) picker.close();
       if (dialog.open) dialog.close();

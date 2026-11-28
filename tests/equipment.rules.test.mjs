@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { assertFails, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import * as firestore from "firebase/firestore";
+import { currentPeriod, deadlineWarnings } from "../public/equipment/execution-model.js";
 import { encodeActivities } from "../public/equipment/activity-codec.js";
 import { equipmentStore } from "../public/equipment/firestore-store.js";
 
@@ -59,7 +60,7 @@ test("all new paths require active authorized users and registry records cannot 
   for (const untrusted of [env.unauthenticatedContext().firestore(),env.authenticatedContext("disabled").firestore()]) {
     for (const path of ["equipmentState/cutover","equipmentDevices/r1","equipmentActivities/r1:a1","equipmentLinks/old",
       "equipmentYears/2026","equipmentYears/2026/versions/whatever","equipmentYears/2026/versions/whatever/rows/r1:a1",
-      "equipmentYears/2026/results/one","equipmentHistory/one"]) await assertFails(getDoc(doc(untrusted,path)));
+      "equipmentYears/2026/results/one","equipmentHistory/one","equipmentDeletions/r1"]) await assertFails(getDoc(doc(untrusted,path)));
   }
   const card = doc(db,"equipmentDevices","r1");
   await assertFails(updateDoc(card,{name:"Zapis bez rewizji"}));
@@ -82,14 +83,20 @@ test("all new paths require active authorized users and registry records cannot 
   await assert.rejects(api.saveDevice({...before,name:"Stary zapis"},before), /zmieniły/);
 });
 
-test("splitting and merging preserve the source identity and use atomic registry updates", async () => {
+test("legacy merged records keep their source identity while new merges and logical removal are rejected", async () => {
   await setMode("active");
   const db = op(), api = engine(db);
   const split = await api.splitSource({ id:"old", name:legacy.name, type:legacy.type },1);
   const newId = split.state.mapping.assignments.old.groupId;
   assert.notEqual(newId,"r1");
   assert.deepEqual((await getDoc(doc(db,"wzorcowanie","old"))).data(),legacy);
-  const merged = await api.mergeDevices(split.state.equipment[newId],split.state.equipment.r1);
+  const current = split.state.equipment[newId];
+  await assert.rejects(api.mergeDevices(current,split.state.equipment.r1));
+  await assert.rejects(api.saveDevice({...current,status:"withdrawn"},current));
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(),"equipmentDevices",newId),{status:"withdrawn",mergedInto:"r1"}));
+  const merged = await api.loadRegistry();
+  await assert.rejects(api.deleteDevice(merged.state.equipment[newId],randomUUID()));
+  await assert.rejects(api.saveDevice({...merged.state.equipment[newId],status:"active",mergedInto:""},merged.state.equipment[newId]));
   assert.equal(merged.state.equipment[newId].status,"withdrawn");
   assert.equal(merged.state.equipment[newId].mergedInto,"r1");
   assert.equal(merged.state.mapping.assignments.old.groupId,"r1");
@@ -97,35 +104,197 @@ test("splitting and merging preserve the source identity and use atomic registry
   assert.deepEqual((await getDoc(doc(db,"wzorcowanie","old"))).data(),legacy);
 });
 
-test("logical device removal warns about pending terms and preserves dated executions and links", async () => {
+test("explicit device deletion is atomic, cancels outstanding terms and preserves independent history", async () => {
   await setMode("active");
   const db = op(), api = engine(db), another = engine(op());
-  const original = (await api.loadRegistry()).state.equipment.r1;
+  const source = (await api.loadRegistry()).state.equipment.r1;
   const link = doc(db,"equipmentLinks","old");
   const sourceLink = (await getDoc(link)).data();
   assert.equal(await api.hasPendingTerms("r1"),false);
-  const plan = await api.savePlan(2026,0,{action:"approve",entries:[entry(11)]},randomUUID());
+  const plan = await api.savePlan(2026,0,{action:"approve",entries:[entry(10),entry(11)]},randomUUID());
   assert.equal(await api.hasPendingTerms("r1"),true);
-  await api.savePlan(2026,plan.revision,{action:"complete",entryId:plan.state.approved.entries[0].id,doneDate:"2026-11-04"},randomUUID());
-  assert.equal(await api.hasPendingTerms("r1"),false);
+  const first = plan.state.approved.entries.find(row=>row.month===10);
+  const done = await api.savePlan(2026,plan.revision,{action:"complete",entryId:first.id,doneDate:"2026-10-04"},randomUUID());
   await api.savePlan(2027,0,{action:"draft",entries:[entry(12)]},randomUUID());
-  assert.equal(await api.hasPendingTerms("r1"),true);
   assert.equal(await api.hasPendingTerms("r2"),false);
-  const before = await Promise.all([api.loadPlan(2026),api.loadPlan(2027),api.historyPage({year:2026})]);
-  const removed = (await api.saveDevice({...original,status:"withdrawn"},original)).state.equipment.r1;
-  assert.equal(removed.id,original.id);
-  assert.equal(removed.status,"withdrawn");
-  assert.deepEqual(removed.activities,original.activities);
-  await assert.rejects(another.saveDevice({...original,name:"Przestarzała edycja"},original), /zmieniły/);
-  await assert.rejects(api.savePlan(2028,0,{action:"approve",entries:[entry(11)]},randomUUID()));
-  assert.equal((await api.loadPlan(2028)).revision,0);
-  const restored = (await another.saveDevice({...removed,status:"active"},removed)).state.equipment.r1;
-  assert.equal(restored.id,original.id);
-  assert.equal(restored.status,"active");
+  const before = await api.historyPage({year:2026});
+  const header = doc(db,"equipmentYears","2026");
+  const card = doc(db,"equipmentDevices","r1");
+  const marker = doc(db,"equipmentDeletions","r1");
+  const rawBefore = (await getDoc(header)).data();
+  await assertFails(deleteDoc(card));
+  await assertFails(setDoc(marker,{operation:randomUUID(),revision:source.revision,registry:1,at:serverTimestamp()}));
+  assert.equal((await getDoc(card)).exists(),true);
+  assert.equal((await getDoc(marker)).exists(),false);
+  const registryBefore = (await getDoc(doc(db,"equipmentState","registry"))).data();
+  const interrupted = equipmentStore({db, userId:()=>operator, canWrite:()=>true, firestore:{ ...firestore,
+    runTransaction(client, callback) {
+      return firestore.runTransaction(client, async transaction => {
+        await callback(transaction);
+        throw new Error("Przerwano przed zatwierdzeniem");
+      });
+    },
+  }});
+  await assert.rejects(interrupted.deleteDevice(source,randomUUID()), /Przerwano/);
+  assert.equal((await getDoc(card)).exists(),true);
+  assert.equal((await getDoc(marker)).exists(),false);
+  assert.deepEqual((await getDoc(doc(db,"equipmentState","registry"))).data(),registryBefore);
+
+  const edited = (await another.saveDevice({...source,notes:"Równoległa edycja"},source)).state.equipment.r1;
+  await assert.rejects(api.deleteDevice(source,randomUUID()), /zmieniły/);
+  const operationIds = [randomUUID(),randomUUID()];
+  const race = await Promise.allSettled([api.deleteDevice(edited,operationIds[0]),another.deleteDevice(edited,operationIds[1])]);
+  assert.equal(race.filter(item=>item.status==="fulfilled").length,1);
+  const receipt = (await getDoc(marker)).data();
+  await api.deleteDevice(edited,receipt.operation);
+  assert.equal((await getDoc(card)).exists(),false);
+  assert.deepEqual(Object.keys(receipt).sort(),["at","operation","registry","revision"]);
+  await assertFails(deleteDoc(marker));
+  await assertFails(updateDoc(marker,{operation:randomUUID()}));
+  const fresh = (await another.loadRegistry()).state;
+  assert.ok(fresh.deletions.has("r1"));
+  assert.equal(Object.hasOwn(fresh.equipment,"r1"),false);
   assert.deepEqual((await getDoc(link)).data(),sourceLink);
-  assert.deepEqual(await Promise.all([api.loadPlan(2026),api.loadPlan(2027),api.historyPage({year:2026})]),before);
-  const upcoming = await api.savePlan(2028,0,{action:"approve",entries:[entry(11)]},randomUUID());
-  assert.equal(upcoming.state.approved.entries[0].deviceId,"r1");
+  assert.deepEqual((await getDoc(header)).data(),rawBefore);
+  assert.deepEqual(await api.historyPage({year:2026}),before);
+  const result = (await api.loadPlan(2026,fresh.equipment)).state.approved.entries;
+  assert.equal(result.length,1);
+  assert.equal(result[0].id,first.id);
+  assert.equal(result[0].doneDate,"2026-10-04");
+  assert.equal(result[0].deviceName,source.name);
+  assert.deepEqual((await api.loadPlan(2027)).state.draft.entries,[]);
+  assert.equal(await api.hasPendingTerms("r1"),false);
+  await assert.rejects(another.savePlan(2026,done.revision,{
+    action:"complete",entryId:plan.state.approved.entries.find(row=>row.month===11).id,doneDate:"2026-10-04",
+  },randomUUID()));
+  await assert.rejects(another.savePlan(2028,0,{action:"approve",entries:[entry(11)]},randomUUID()));
+  await assert.rejects(another.saveDevice({...source},undefined));
+  const newId = "eq-"+randomUUID();
+  await another.saveDevice({...source,id:newId},undefined);
+  assert.equal((await getDoc(doc(db,"equipmentDevices",newId))).data().name,source.name);
+  assert.equal((await getDoc(card)).exists(),false);
+  const revised = await api.savePlan(2026,done.revision,{
+    action:"approve", entries:[...result,{...entry(12,newId)}],
+  },randomUUID());
+  assert.equal(revised.state.approved.entries.find(row=>row.id===first.id).doneDate,"2026-10-04");
+  assert.equal(revised.state.approved.entries.find(row=>row.month===12).deviceId,newId);
+});
+
+test("deletion and a racing completion preserve any committed execution", async () => {
+  await setMode("active");
+  const db=op(), a=engine(db), b=engine(op());
+  const device=(await a.loadRegistry()).state.equipment.r1;
+  const plan=await a.savePlan(2026,0,{action:"approve",entries:[entry(10)]},randomUUID());
+  const term=plan.state.approved.entries[0];
+  const race=await Promise.allSettled([
+    a.deleteDevice(device,randomUUID()),
+    b.savePlan(2026,plan.revision,{action:"complete",entryId:term.id,doneDate:"2026-10-02"},randomUUID()),
+  ]);
+  assert.equal(race[0].status,"fulfilled");
+  assert.equal((await getDoc(doc(db,"equipmentDevices","r1"))).exists(),false);
+  const history=(await a.historyPage({year:2026})).entries;
+  const remaining=(await a.loadPlan(2026,{})).state.approved.entries;
+  assert.equal(remaining.length,history.length);
+  if (history.length) {
+    assert.equal(remaining[0].doneDate,"2026-10-02");
+    assert.equal(remaining[0].deviceName,device.name);
+  }
+  if (race[1].status==="fulfilled") assert.equal(history.length,1);
+});
+
+test("registry devices are independent from planning, execution, copying and year rollover", async () => {
+  await setMode("active");
+  const db = op(), api = engine(db);
+  const unplanned = "eq-" + randomUUID();
+  await api.saveDevice({ id: unplanned, name: "Samodzielna karta", number: "", notes: "", status: "active", verified: true, activities: [] });
+  const original = (await api.loadRegistry()).state.equipment.r1;
+  const kinds = ["Sprawdzenie","Wzorcowanie","Kalibracja","Konserwacja"];
+  const activities = kinds.map((kind, index) => ({ id: "a"+(index+1), kind, label: "", active: true }));
+  await api.saveDevice({ ...original, activities }, original);
+  const registryPaths = ["equipmentDevices/r1","equipmentDevices/"+unplanned,"equipmentState/registry","equipmentLinks/old"];
+  const registryState = async () => Promise.all(registryPaths.map(async path => (await getDoc(doc(db,path))).data()));
+  const unchanged = await registryState();
+  assert.equal(unchanged[1].status,"active");
+
+  const first = await api.savePlan(2026,0,{action:"approve",entries:[entry(11)]},randomUUID());
+  const emptyDraft = await api.savePlan(2026,first.revision,{action:"draft",entries:[]},randomUUID());
+  const emptyPlan = await api.savePlan(2026,emptyDraft.revision,{action:"approve",entries:[]},randomUUID());
+  assert.deepEqual(emptyPlan.state.approved.entries,[]);
+  assert.deepEqual(await registryState(),unchanged);
+
+  const planned = await api.savePlan(2026,emptyPlan.revision,{
+    action:"approve",entries:activities.map(activity => ({ ...entry(12), activityId:activity.id })),
+  },randomUUID());
+  let current = planned;
+  for (const term of planned.state.approved.entries) {
+    current = await api.savePlan(2026,current.revision,{action:"complete",entryId:term.id,doneDate:"2026-11-14"},randomUUID());
+    assert.deepEqual(await registryState(),unchanged);
+  }
+  const undoTerm = current.state.approved.entries[0];
+  current = await api.savePlan(2026,current.revision,{action:"undo",entryId:undoTerm.id},randomUUID());
+  assert.deepEqual(await registryState(),unchanged);
+  current = await api.savePlan(2026,current.revision,{action:"complete",entryId:undoTerm.id,doneDate:"2026-11-14"},randomUUID());
+  current = await api.savePlan(2026,current.revision,{action:"correct",entryId:undoTerm.id,doneDate:"2026-11-14",doneNotes:"Korekta"},randomUUID());
+  assert.deepEqual(await registryState(),unchanged);
+  const source = current.state.approved.entries;
+  assert.ok(source.every(term => term.doneDate === "2026-11-14"));
+  const headerDoc = await getDoc(doc(db,"equipmentYears","2026"));
+  api.setHeaders([[2026,headerDoc.data()]]);
+  const nextPeriod = currentPeriod(new Date("2026-12-31T23:30:00Z"));
+  assert.deepEqual(nextPeriod,{year:2027,month:1});
+  assert.equal(deadlineWarnings(await api.loadExecution(),nextPeriod).overdue.length,0);
+  assert.equal((await api.loadPlan(nextPeriod.year)).revision,0);
+  assert.deepEqual(await registryState(),unchanged);
+
+  const registry = await api.loadRegistry();
+  const copied = await api.savePlan(2027,0,{
+    action:"copy",sourceYear:2026,sourceRevision:current.revision,registryRevision:registry.revision,selectedIds:source.map(term=>term.id),
+  },randomUUID());
+  assert.equal(copied.state.draft.entries.length,4);
+  assert.ok(copied.state.draft.entries.every(term => !term.doneDate));
+  const edited = await api.savePlan(2027,copied.revision,{action:"approve",entries:copied.state.draft.entries.slice(1)},randomUUID());
+  const final = await api.savePlan(2027,edited.revision,{action:"approve",entries:[]},randomUUID());
+  assert.deepEqual(final.state.approved.entries,[]);
+  assert.deepEqual((await api.loadPlan(2026)).state.approved.entries,source);
+  assert.deepEqual(await registryState(),unchanged);
+  assert.equal((await api.loadRegistry()).state.equipment[unplanned].status,"active");
+});
+
+test("reading completed terms without a registry card uses immutable matching event labels", async () => {
+  await setMode("active");
+  const year = 2025;
+  const device = "r99", activity = "a1", term = randomUUID(), eventId = randomUUID(), version = randomUUID();
+  const id = device+":"+activity+":"+term;
+  const result = { device, activity, term, month:"10", date:"2025-10-03", notes:"Pierwotne wykonanie", revision:1, event:eventId };
+  const label = { deviceName:"Urządzenie historyczne", number:"I-99", kind:"Sprawdzenie", label:"Fe" };
+  const mismatched = { ...result, device:"r98", term:randomUUID(), month:"11", date:"2025-11-20" };
+  const mismatchedId = mismatched.device+":"+activity+":"+mismatched.term;
+  const header = { revision:2, published:version, draft:"", last:eventId, action:"execute", slot:id };
+  await env.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await Promise.all([
+      setDoc(doc(db,"equipmentYears",String(year)),header),
+      setDoc(doc(db,"equipmentYears",String(year),"versions",version,"rows",device+":"+activity),{device,activity,slots:{"10":term},position:1}),
+      setDoc(doc(db,"equipmentYears",String(year),"results",id),result),
+      setDoc(doc(db,"equipmentYears",String(year),"results",mismatchedId),mismatched),
+      setDoc(doc(db,"equipmentHistory",eventId),{
+        ...result, year:String(year), key:id, action:"complete", at:serverTimestamp(),
+        name:label.deviceName, number:label.number, kind:label.kind, label:label.label, beforeDate:"", beforeNotes:"",
+      }),
+    ]);
+  });
+  const api = engine(op());
+  const equipment = (await api.loadRegistry()).state.equipment;
+  assert.equal(Object.hasOwn(equipment,device),false);
+  api.setHeaders([[year,header]]);
+  const expected = { id, deviceId:device, activityId:activity, month:10, doneDate:result.date, doneNotes:result.notes, ...label };
+  for (const entries of [(await api.loadPlan(year,equipment)).state.approved.entries,(await api.loadExecution(equipment))[0].entries]) {
+    assert.deepEqual(entries.find(row=>row.id===id),expected);
+    const fallback = entries.find(row=>row.id===mismatchedId);
+    assert.equal(fallback.doneDate,mismatched.date);
+    assert.equal(fallback.deviceName,undefined);
+  }
+  assert.equal((await api.loadPlan(year)).state.approved.entries.find(row=>row.id===id).deviceName,undefined);
 });
 
 test("a staged version is private to publication, validated per row, and cannot change after sealing", async () => {
@@ -211,28 +380,21 @@ test("copy and execution revisions serialize concurrent clients without overwrit
   assert.equal((await a.loadPlan(2026)).state.approved.entries[0].doneDate,"2026-11-04");
 });
 
-test("large card edits and merges have a fixed write set and never truncate a stable activity ID", async () => {
+test("large card edits have a fixed write set and never truncate a stable activity ID", async () => {
   await setMode("active");
   const api = engine(op()), other = engine(op());
   const registry = await api.loadRegistry();
   const source = registry.state.equipment.r1;
   const kinds = Array.from({ length: 99 }, (_, index) =>
     ({ id: "a" + (index + 2), kind: "Kontrola " + index, label: "Opis · A", active: index % 2 === 0 }));
-  let plan = await api.saveDevice({ ...source, activities: [...source.activities, ...kinds] }, source);
+  const plan = await api.saveDevice({ ...source, activities: [...source.activities, ...kinds] }, source);
   const full = plan.state.equipment.r1;
   assert.equal(full.activities.length, 100);
   assert.equal(full.activities.at(-1).id, "a100");
-  const second = { ...source, id: "r2", name: "Karta docelowa" };
-  plan = await api.saveDevice(second);
-  const merged = await api.mergeDevices(full, plan.state.equipment.r2);
-  assert.equal(merged.state.equipment.r2.activities.length, 100);
-  assert.equal(merged.state.equipment.r1.activities.length, 100);
-  assert.equal(merged.state.equipment.r1.mergedInto, "r2");
+  const updated = (await api.saveDevice({...full, notes:"Pojemność karty"},full)).state.equipment.r1;
   await assert.rejects(other.saveDevice({ ...full, name: "Stare dane" }, full), /zmieniły/);
-  const archived = merged.state.equipment.r1;
-  await assert.rejects(api.saveDevice({ ...archived, activities: archived.activities.slice(0, 15) }, archived));
-  const restored = await api.saveDevice({ ...archived, status: "active", mergedInto: null }, archived);
-  assert.equal(restored.state.equipment.r1.activities.at(-1).id, "a100");
+  await assert.rejects(api.saveDevice({ ...updated, activities: updated.activities.slice(0, 15) }, updated));
+  assert.equal((await api.loadRegistry()).state.equipment.r1.activities.at(-1).id, "a100");
 });
 
 test("staging keeps a withdrawn planned activity when the same ID belongs to the older draft", async () => {
@@ -240,8 +402,7 @@ test("staging keeps a withdrawn planned activity when the same ID belongs to the
   const api = engine(op());
   const approved = await api.savePlan(2026,0,{action:"approve",entries:[entry(11)]},randomUUID());
   const planned = await api.savePlan(2026,1,{action:"draft",entries:[...approved.state.approved.entries, entry(12)]},randomUUID());
-  const device = (await api.loadRegistry()).state.equipment.r1;
-  await api.saveDevice({ ...device, status:"withdrawn" }, device);
+  await env.withSecurityRulesDisabled(context => updateDoc(doc(context.firestore(),"equipmentDevices","r1"),{status:"withdrawn"}));
   const summarized = await api.savePlan(2026,2,{action:"approve",entries:planned.state.draft.entries},randomUUID());
   assert.deepEqual(summarized.state.approved.entries.map(row=>row.month).sort(),[11,12]);
 });
@@ -253,7 +414,7 @@ test("capture of registry revision covers edits during copy and rejects an unbou
   const registry = await api.loadRegistry();
   await assertFails(updateDoc(doc(db,"equipmentState","registry"),{revision:1,device:"r1"}));
   const card = registry.state.equipment.r1;
-  await api.saveDevice({ ...card, status:"withdrawn" }, card);
+  await api.deleteDevice(card,randomUUID());
   await assert.rejects(api.savePlan(2027,0,{
     action:"copy",sourceYear:2026,sourceRevision:original.revision,
     registryRevision:registry.revision,selectedIds:[original.state.approved.entries[0].id],
@@ -278,7 +439,7 @@ test("copy cannot seal after a separate client edits the registry during staging
         await commit();
         if (!changed) {
           changed = true;
-          await other.saveDevice({ ...card, status: "withdrawn" }, card);
+          await other.deleteDevice(card,randomUUID());
         }
       };
       return batch;

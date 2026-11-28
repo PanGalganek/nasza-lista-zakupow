@@ -28,14 +28,16 @@ function unpack(documents) {
   })));
 }
 
-function withResults(entries, results) {
+function withResults(entries, results, labels, deletions) {
   const completed = new Set(results.filter(row => row.date).map(row => rowKey(row.device, row.activity) + ":" + row.term));
-  const map = new Map(entries.filter(entry => !completed.has(entry.id)).map(entry => [keyFor(entry) + ":" + slot(entry.month), entry]));
+  const map = new Map(entries.filter(entry => !completed.has(entry.id) && !deletions.has(entry.deviceId)).map(entry => [keyFor(entry) + ":" + slot(entry.month), entry]));
   for (const result of results) {
     if (!result.date) continue;
     const { device, activity, term, month, date, notes } = result;
-    map.set(rowKey(device, activity) + ":" + month, { id: rowKey(device, activity) + ":" + term,
-      deviceId: device, activityId: activity, month: Number(month), doneDate: date, ...(notes ? { doneNotes: notes } : {}) });
+    const id = rowKey(device, activity) + ":" + term;
+    map.set(rowKey(device, activity) + ":" + month, { id,
+      deviceId: device, activityId: activity, month: Number(month), doneDate: date, ...(notes ? { doneNotes: notes } : {}),
+      ...labels?.get(id) });
   }
   return [...map.values()];
 }
@@ -57,8 +59,10 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
   const rows = (year, version) => col("equipmentYears", year, "versions", version, "rows");
   const results = year => col("equipmentYears", year, "results");
   const clock = ref("equipmentState", "registry");
+  const deletionRecords = col("equipmentDeletions");
   const versions = new Map();
   const realizations = new Map();
+  const historicalEvents = new Map();
   let registryCache;
   let legacyCache;
   let headers = [];
@@ -66,15 +70,17 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
   function clear() {
     versions.clear();
     realizations.clear();
+    historicalEvents.clear();
     registryCache = legacyCache = undefined;
     headers = [];
   }
 
-  function registryFrom(devices, links, clockSnapshot) {
+  function registryFrom(devices, links, clockSnapshot, removed) {
     const equipment = Object.fromEntries(devices.docs.map(document => {
       const value = document.data();
       return [document.id, { ...value, id: document.id, activities: decodeActivities(value.activities) }];
     }));
+    const deletions = new Set(removed.docs.map(document => document.id));
     const assignments = Object.fromEntries(links.docs.map(doc => {
       const { device, activity, revision } = doc.data();
       let current = equipment[device];
@@ -87,23 +93,25 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
       const effective = current?.activities.find(row => original && row.kind === original.kind && row.label === original.label);
       return [doc.id, { groupId: current?.id ?? device, activityId: effective?.id ?? activity, revision }];
     }));
-    registryCache = { revision: clockSnapshot.data()?.revision, state: { equipment, mapping: { assignments } } };
+    registryCache = { revision: clockSnapshot.data()?.revision, state: { equipment, deletions, mapping: { assignments } } };
     return registryCache;
   }
 
   async function registry() {
     for (let attempt = 0; attempt < 3; attempt++) {
       const before = await getDocFromServer(clock);
-      const [devices, links] = await Promise.all([getDocsFromServer(col("equipmentDevices")), getDocsFromServer(col("equipmentLinks"))]);
+      const [devices, links, removed] = await Promise.all([
+        getDocsFromServer(col("equipmentDevices")), getDocsFromServer(col("equipmentLinks")), getDocsFromServer(deletionRecords),
+      ]);
       const after = await getDocFromServer(clock);
-      if (before.data()?.revision === after.data()?.revision) return registryFrom(devices, links, after);
+      if (before.data()?.revision === after.data()?.revision) return registryFrom(devices, links, after, removed);
     }
     throw stale();
   }
 
   function watchRegistry(draw, error) {
     const snapshots = new Map();
-    const sources = [col("equipmentDevices"), col("equipmentLinks"), clock];
+    const sources = [col("equipmentDevices"), col("equipmentLinks"), clock, deletionRecords];
     const stops = sources.map((source, index) => onSnapshot(source, snapshot => {
       snapshots.set(index, snapshot);
       if (snapshots.size === sources.length) draw(registryFrom(...sources.map((_, key) => snapshots.get(key))));
@@ -137,10 +145,32 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
     return versions.get(key);
   }
 
-  async function stateFor(year, header) {
+  async function resultLabels(year, results, equipment) {
+    const missing = results.filter(row => row.date && row.event && !Object.hasOwn(equipment, row.device));
+    const pairs = await Promise.all(missing.map(async row => {
+      if (!historicalEvents.has(row.event)) {
+        // Fetch only the immutable event referenced by a completed term with a missing card.
+        historicalEvents.set(row.event, getDoc(ref("equipmentHistory", row.event)).then(doc => doc.data())
+          .catch(() => { historicalEvents.delete(row.event); }));
+      }
+      const event = await historicalEvents.get(row.event);
+      if (event?.year !== String(year) || !["device", "activity", "term", "month", "date"].every(key => event[key] === row[key])) return null;
+      const id = rowKey(row.device, row.activity) + ":" + row.term;
+      return [id, { deviceName: event.name, number: event.number, kind: event.kind, label: event.label }];
+    }));
+    return new Map(pairs.filter(Boolean));
+  }
+
+  async function deletedIds() {
+    return registryCache?.state.deletions ?? new Set((await getDocs(deletionRecords)).docs.map(document => document.id));
+  }
+
+  async function stateFor(year, header, equipment, deletions = registryCache?.state.deletions) {
     const [approved, draft, completed] = await Promise.all([readRows(year, header.published), readRows(year, header.draft), readResults(year, header)]);
-    return { approved: header.published ? { entries: withResults(approved, completed) } : null,
-      draft: header.draft ? { entries: withResults(draft, completed) } : null };
+    const labels = equipment && await resultLabels(year, completed, equipment);
+    const removed = deletions ?? await deletedIds();
+    return { approved: header.published ? { entries: withResults(approved, completed, labels, removed) } : null,
+      draft: header.draft ? { entries: withResults(draft, completed, labels, removed) } : null };
   }
 
   function readResults(year, header) {
@@ -155,21 +185,24 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
     return result;
   }
 
-  async function loadPlan(year) {
+  async function loadPlan(year, equipment) {
     const header = (await getDoc(yearRef(year))).data() ?? blank;
-    return { revision: header.revision, state: await stateFor(year, header) };
+    return { revision: header.revision, state: await stateFor(year, header, equipment) };
   }
 
-  async function loadExecution() {
-    return Promise.all(headers.filter(([, h]) => h.published).map(async ([year, h]) => ({
-      year, revision: h.revision,
-      entries: withResults(await readRows(year, h.published), await readResults(year, h)),
-    })));
+  async function loadExecution(equipment) {
+    const removed = await deletedIds();
+    return Promise.all(headers.filter(([, header]) => header.published).map(async ([year, header]) => {
+      const [entries, completed] = await Promise.all([readRows(year, header.published), readResults(year, header)]);
+      const labels = equipment && await resultLabels(year, completed, equipment);
+      return { year, revision: header.revision, entries: withResults(entries, completed, labels, removed) };
+    }));
   }
 
   async function hasPendingTerms(deviceId) {
     const years = await getDocsFromServer(col("equipmentYears"));
-    const plans = await Promise.all(years.docs.map(record => stateFor(Number(record.id), record.data())));
+    const removed = await deletedIds();
+    const plans = await Promise.all(years.docs.map(record => stateFor(Number(record.id), record.data(), undefined, removed)));
     return plans.some(({ approved, draft }) => [approved, draft].some(plan =>
       plan?.entries.some(entry => entry.deviceId === deviceId && !entry.doneDate)));
   }
@@ -248,7 +281,8 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
       const evolved = evolvePlan(await stateFor(year, header), command, equipment);
       pending = evolved.approved && command.action === "approve" ? evolved.approved : evolved.draft;
     }
-    const packed = pack(pending.entries);
+    // The result documents retain completed terms after their card is removed.
+    const packed = pack(pending.entries.filter(entry => !activeRegistry.state.deletions.has(entry.deviceId)));
     try {
       await stage(year, id, record, packed);
       await runTransaction(db, async transaction => {
@@ -286,6 +320,7 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
     const after = evolvePlan(data, command, activeRegistry.state.equipment).approved.entries.find(row => row.id === command.entryId);
     const key = executionKey(current);
     const device = (await getDocFromServer(ref("equipmentDevices", current.deviceId))).data();
+    if (!device) throw stale();
     const activity = decodeActivities(device.activities).find(row => row.id === current.activityId);
     await runTransaction(db, async transaction => {
       const eventRef = ref("equipmentHistory", id);
@@ -324,6 +359,22 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
       transaction.update(clock, { revision: next, device: value.id });
     });
     return registry();
+  }
+
+  async function deleteDevice(device, operation) {
+    assertWritable();
+    const card = ref("equipmentDevices", device.id);
+    const deletion = ref("equipmentDeletions", device.id);
+    await runTransaction(db, async transaction => {
+      const [current, version, prior] = await Promise.all([transaction.get(card), transaction.get(clock), transaction.get(deletion)]);
+      if (!current.exists() && prior.data()?.operation === operation) return;
+      if (prior.exists() || current.data()?.status !== "active" || current.data()?.revision !== device.revision) throw stale();
+      const registry = version.data().revision + 1;
+      transaction.set(deletion, { operation, revision: device.revision, registry, at: serverTimestamp() });
+      transaction.delete(card);
+      transaction.update(clock, { revision: registry, device: device.id });
+    });
+    registryCache = undefined;
   }
 
   async function linkSource(id, device, activity, revision) {
@@ -375,5 +426,5 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
   }
 
   return { clear, setHeaders, watchRegistry, loadRegistry: registry, loadSource: legacy, loadPlan, loadExecution, hasPendingTerms, historyPage,
-    savePlan, saveDevice, linkSource, splitSource, mergeDevices };
+    savePlan, saveDevice, deleteDevice, linkSource, splitSource, mergeDevices };
 }

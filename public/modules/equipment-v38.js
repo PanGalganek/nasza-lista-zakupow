@@ -52,7 +52,7 @@ export function createEquipmentV38(dependencies) {
     const chosen = panel();
     if (chosen === "registry") registry.show(latestRegistry.state);
     if (chosen === "schedule") {
-      plan.show(latestRegistry.state.equipment);
+      plan.show(latestRegistry.state.equipment, latestRegistry.state.deletions);
       plan.refresh();
     }
     if (chosen === "execution") {

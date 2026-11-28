@@ -24,6 +24,7 @@ export function registryPanel(api, canWrite) {
   const removeDialog = get("device-remove-dialog");
   const removeButton = get("device-remove-confirm");
   const removeCancel = get("device-remove-cancel");
+  const agreement = get("device-remove-agreement");
   const message = get("eq-message");
 
   function report(text, error = false) {
@@ -47,11 +48,13 @@ export function registryPanel(api, canWrite) {
       article.dataset.deviceId = device.id;
       const info = el("div", "", "lab-stack");
       const header = el("div", "", "lab-actions");
-      header.append(el("h3", device.name), el("span", device.status === "active" ? "Aktywny" : "Usunięty", "lab-chip"));
+      header.append(el("h3", device.name), el("span", device.status === "active" ? "Aktywny" : "Karta historyczna", "lab-chip"));
       if (needsDetails(device)) header.append(el("span", "Do uzupełnienia", "lab-chip"));
       info.append(header, el("p", device.number || "Brak numeru ewidencyjnego", "muted"));
       if (device.notes) info.append(el("p", device.notes, "registry-notes"));
-      if (device.mergedInto && state.equipment[device.mergedInto]) info.append(el("p", "Połączono z: " + state.equipment[device.mergedInto].name, "muted"));
+      const target = device.mergedInto && state.equipment[device.mergedInto];
+      if (target) info.append(el("p", "Połączono z: " + target.name, "muted"));
+      else if (state.deletions?.has(device.mergedInto)) info.append(el("p", "Karta docelowa dawnego połączenia została usunięta.", "muted"));
       const activities = el("ul", "", "activity-list");
       for (const row of device.activities) activities.append(el("li", activityLabel(row) + (row.active ? "" : " · Nieaktywna")));
       info.append(activities);
@@ -61,10 +64,6 @@ export function registryPanel(api, canWrite) {
         actions.append(btn("Edytuj", () => edit(device), "edit"),
           btn("Usuń", () => requestRemoval(device), "trash", "lab-button device-delete"));
         article.append(actions);
-      } else if (device.mergedInto) {
-        info.append(el("p", "Karta pozostaje połączona. Przywrócenie wymagałoby rozłączenia kart.", "muted"));
-      } else if (canWrite()) {
-        article.append(btn("Przywróć", () => changeStatus(device, "active")));
       }
       return article;
     }));
@@ -73,60 +72,58 @@ export function registryPanel(api, canWrite) {
 
   async function requestRemoval(device) {
     if (pending || !canWrite()) return;
-    const request = removal = { device };
+    const request = removal = { device, operation: crypto.randomUUID() };
     const terms = get("device-remove-terms");
     get("device-remove-name").textContent = device.name;
     get("device-remove-number").textContent = device.number ? "Numer ewidencyjny: " + device.number : "Brak numeru ewidencyjnego";
     get("device-remove-error").textContent = "";
     terms.textContent = "Sprawdzanie niewykonanych terminów…";
-    removeButton.disabled = true;
+    agreement.checked = false;
+    agreement.disabled = removeButton.disabled = true;
     removeDialog.showModal();
-    let text;
     try {
-      text = await api.hasPendingTerms(device.id)
-        ? "Urządzenie ma niewykonane terminy. Anuluj je ręcznie w harmonogramie." : "";
+      const pendingTerms = await api.hasPendingTerms(device.id);
+      if (removal !== request || !removeDialog.open) return;
+      terms.textContent = pendingTerms
+        ? "Urządzenie ma niewykonane terminy. Po potwierdzeniu zostaną anulowane we wszystkich latach."
+        : "Brak niewykonanych terminów w zapisanych planach.";
+      agreement.disabled = false;
     } catch {
-      text = "Nie udało się sprawdzić terminów. Jeśli są niewykonane terminy, anuluj je ręcznie w harmonogramie.";
+      if (removal === request && removeDialog.open) terms.textContent = "Nie udało się sprawdzić harmonogramów. Zamknij okno i spróbuj ponownie.";
     }
-    if (removal !== request || !removeDialog.open) return;
-    terms.textContent = text;
-    removeButton.disabled = false;
   }
 
-  async function changeStatus(device, status) {
-    if (pending || !canWrite()) return;
-    const removing = status === "withdrawn";
+  async function removeDevice() {
+    if (pending || !canWrite() || !agreement.checked || agreement.disabled) return;
     pending = true;
-    if (removing) {
-      removeButton.disabled = removeCancel.disabled = true;
-      get("device-remove-error").textContent = "";
-    }
+    removeButton.disabled = removeCancel.disabled = agreement.disabled = true;
+    get("device-remove-error").textContent = "";
     let conflict = false;
     try {
-      await api.saveDevice({ ...device, status }, device);
-      if (removing && removeDialog.open) {
+      await api.deleteDevice(removal.device, removal.operation);
+      if (removeDialog.open) {
         removeDialog.close();
         get("filter").focus({ preventScroll: true });
       }
-      report(removing ? "Usunięto urządzenie." : "Przywrócono urządzenie.");
+      report("Usunięto urządzenie.");
     } catch (error) {
       conflict = error.status === 409;
-      if (removing && removeDialog.open) get("device-remove-error").textContent = error.message;
+      if (removeDialog.open) get("device-remove-error").textContent = error.message;
       else report(error.message, true);
     } finally {
       pending = false;
-      if (removing) {
-        removeCancel.disabled = false;
-        removeButton.disabled = conflict;
-      }
+      removeCancel.disabled = false;
+      agreement.disabled = conflict;
+      removeButton.disabled = conflict || !agreement.checked;
     }
   }
 
+  agreement.onchange = () => { removeButton.disabled = !agreement.checked; };
   removeCancel.onclick = () => { if (!pending) removeDialog.close(); };
   removeDialog.oncancel = event => { if (pending) event.preventDefault(); };
   get("device-remove-form").onsubmit = event => {
     event.preventDefault();
-    if (removeDialog.open && removal && !removeButton.disabled) changeStatus(removal.device, "withdrawn");
+    if (removeDialog.open && removal && !removeButton.disabled) removeDevice();
   };
 
   function append(activity) {
