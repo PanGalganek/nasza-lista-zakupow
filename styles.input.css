@@ -416,7 +416,13 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 button.primary { color: #fff; background: var(--lab-primary-strong); border-color: var(--lab-primary-strong); }
 #equipmentV38 button:disabled { opacity: .55; cursor: not-allowed; }
 #equipmentV38 .list-heading { display: flex; gap: 9px; margin-block: 10px; }
-#equipmentV38 :is(.device-card,.execution-row) { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 12px; }
+#equipmentV38 .device-card { display: grid; gap: 12px; }
+#equipmentV38 .execution-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; gap: 12px; }
+#equipmentV38 .device-actions { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#equipmentV38 .device-delete { color: #fff; background: var(--lab-danger); border-color: var(--lab-danger); }
+#equipmentV38 .device-delete:hover { background: #a52222; border-color: #a52222; }
+#equipmentV38 #device-remove-name { font-weight: 700; }
+#equipmentV38 #device-remove-dialog { overflow-wrap: anywhere; }
 #equipmentV38 .activity-list { display: flex; gap: 5px; flex-wrap: wrap; }
 #equipmentV38 :is(.activity-list li,.pill) { background: var(--lab-blue-soft); border-radius: 12px; padding: 3px 9px; width: fit-content; font-size: .875rem; }
 #equipmentV38 .pill.approved { background: #ebf3ec; color: #225c26; }
@@ -467,7 +473,7 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
   #equipmentV38 .plan-months { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 @media (max-width: 650px) {
-  #equipmentV38 :is(.device-card,.execution-row,.plan-term,.fields) { grid-template-columns: minmax(0,1fr); }
+  #equipmentV38 :is(.execution-row,.plan-term,.fields) { grid-template-columns: minmax(0,1fr); }
   #equipmentV38 .execution-period { grid-template-columns: minmax(0,.7fr) minmax(0,1fr); }
   #equipmentV38 .plan-months { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }

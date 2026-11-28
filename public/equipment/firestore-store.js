@@ -1,8 +1,8 @@
-import { decodeActivities, encodeActivities } from "./activity-codec.js?v=41";
-import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=41";
-import { copyDraft } from "./copy-model.js?v=41";
-import { executionEvent } from "./execution-model.js?v=41";
-import { RegistryError } from "./registry-model.js?v=41";
+import { decodeActivities, encodeActivities } from "./activity-codec.js?v=42";
+import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=42";
+import { copyDraft } from "./copy-model.js?v=42";
+import { executionEvent } from "./execution-model.js?v=42";
+import { RegistryError } from "./registry-model.js?v=42";
 
 const blank = { revision: 0, published: "", draft: "" };
 const slot = value => String(value).padStart(2, "0");
@@ -165,6 +165,13 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
       year, revision: h.revision,
       entries: withResults(await readRows(year, h.published), await readResults(year, h)),
     })));
+  }
+
+  async function hasPendingTerms(deviceId) {
+    const years = await getDocsFromServer(col("equipmentYears"));
+    const plans = await Promise.all(years.docs.map(record => stateFor(Number(record.id), record.data())));
+    return plans.some(({ approved, draft }) => [approved, draft].some(plan =>
+      plan?.entries.some(entry => entry.deviceId === deviceId && !entry.doneDate)));
   }
 
   async function historyPage({ year, deviceId, cursor }) {
@@ -367,6 +374,6 @@ export function equipmentStore({ db, firestore, userId, canWrite }) {
     return registry();
   }
 
-  return { clear, setHeaders, watchRegistry, loadRegistry: registry, loadSource: legacy, loadPlan, loadExecution, historyPage,
+  return { clear, setHeaders, watchRegistry, loadRegistry: registry, loadSource: legacy, loadPlan, loadExecution, hasPendingTerms, historyPage,
     savePlan, saveDevice, linkSource, splitSource, mergeDevices };
 }

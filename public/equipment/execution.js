@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=41";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=41";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=41";
+import { activityLabel, searchText } from "./model.js?v=42";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=42";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=42";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -121,7 +121,7 @@ export function executionView(api) {
       ? (isOverdue(entry, selection.year, current) ? "Zaległe" : "Do wykonania")
       : "Wykonano " + dateText(entry.doneDate) + " · " + executionTiming(entry, selection.year);
     info.append(node("span", status, "pill " + (entry.doneDate ? "approved" : isOverdue(entry, selection.year, current) ? "manual" : "")));
-    if (device.status === "withdrawn") info.append(node("small", "Sprzęt wycofany"));
+    if (device.status === "withdrawn") info.append(node("small", "Sprzęt usunięty"));
     if (entry.doneNotes) info.append(node("p", entry.doneNotes, "registry-notes"));
     const controls = node("div", undefined, "actions");
     if (entry.doneDate) {
@@ -178,7 +178,7 @@ export function executionView(api) {
   function renderHistoryOptions(chosen = get("history-device").value) {
     const devices = Object.values(equipment).sort((a, b) => collator.compare(equipmentText(a), equipmentText(b)) || collator.compare(a.id, b.id));
     options(get("history-device"), [["", "Wszystkie urządzenia w wybranym roku"],
-      ...devices.map(device => [device.id, equipmentText(device) + (device.status === "withdrawn" ? " · wycofany" : "")])], equipment[chosen] ? chosen : "");
+      ...devices.map(device => [device.id, equipmentText(device) + (device.status === "withdrawn" ? " · usunięty" : "")])], equipment[chosen] ? chosen : "");
   }
 
   function render() {

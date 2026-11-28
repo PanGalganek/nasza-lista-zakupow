@@ -1,6 +1,6 @@
-import { activityLabel } from "./model.js?v=41";
-import { copyCandidates } from "./copy-model.js?v=41";
-import { monthlyNames, validYear } from "./plan-model.js?v=41";
+import { activityLabel } from "./model.js?v=42";
+import { copyCandidates } from "./copy-model.js?v=42";
+import { monthlyNames, validYear } from "./plan-model.js?v=42";
 
 const get = id => document.getElementById("copy-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });

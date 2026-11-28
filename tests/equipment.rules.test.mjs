@@ -97,6 +97,37 @@ test("splitting and merging preserve the source identity and use atomic registry
   assert.deepEqual((await getDoc(doc(db,"wzorcowanie","old"))).data(),legacy);
 });
 
+test("logical device removal warns about pending terms and preserves dated executions and links", async () => {
+  await setMode("active");
+  const db = op(), api = engine(db), another = engine(op());
+  const original = (await api.loadRegistry()).state.equipment.r1;
+  const link = doc(db,"equipmentLinks","old");
+  const sourceLink = (await getDoc(link)).data();
+  assert.equal(await api.hasPendingTerms("r1"),false);
+  const plan = await api.savePlan(2026,0,{action:"approve",entries:[entry(11)]},randomUUID());
+  assert.equal(await api.hasPendingTerms("r1"),true);
+  await api.savePlan(2026,plan.revision,{action:"complete",entryId:plan.state.approved.entries[0].id,doneDate:"2026-11-04"},randomUUID());
+  assert.equal(await api.hasPendingTerms("r1"),false);
+  await api.savePlan(2027,0,{action:"draft",entries:[entry(12)]},randomUUID());
+  assert.equal(await api.hasPendingTerms("r1"),true);
+  assert.equal(await api.hasPendingTerms("r2"),false);
+  const before = await Promise.all([api.loadPlan(2026),api.loadPlan(2027),api.historyPage({year:2026})]);
+  const removed = (await api.saveDevice({...original,status:"withdrawn"},original)).state.equipment.r1;
+  assert.equal(removed.id,original.id);
+  assert.equal(removed.status,"withdrawn");
+  assert.deepEqual(removed.activities,original.activities);
+  await assert.rejects(another.saveDevice({...original,name:"Przestarzała edycja"},original), /zmieniły/);
+  await assert.rejects(api.savePlan(2028,0,{action:"approve",entries:[entry(11)]},randomUUID()));
+  assert.equal((await api.loadPlan(2028)).revision,0);
+  const restored = (await another.saveDevice({...removed,status:"active"},removed)).state.equipment.r1;
+  assert.equal(restored.id,original.id);
+  assert.equal(restored.status,"active");
+  assert.deepEqual((await getDoc(link)).data(),sourceLink);
+  assert.deepEqual(await Promise.all([api.loadPlan(2026),api.loadPlan(2027),api.historyPage({year:2026})]),before);
+  const upcoming = await api.savePlan(2028,0,{action:"approve",entries:[entry(11)]},randomUUID());
+  assert.equal(upcoming.state.approved.entries[0].deviceId,"r1");
+});
+
 test("a staged version is private to publication, validated per row, and cannot change after sealing", async () => {
   await setMode("active");
   const db = op(), api = engine(db);

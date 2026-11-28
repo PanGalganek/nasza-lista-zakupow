@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=41";
-import { copyDialog } from "./plan-copy.js?v=41";
-import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=41";
+import { activityLabel, searchText } from "./model.js?v=42";
+import { copyDialog } from "./plan-copy.js?v=42";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=42";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -154,7 +154,7 @@ export function annualPlanner(api) {
     const details = node("div", undefined, "plan-term-info");
     details.append(node("h3", device?.name ?? label), node("p", kind));
     if (device?.number) details.append(node("p", device.number, "muted"));
-    if (device?.status === "withdrawn") details.append(node("p", "Sprzęt wycofany", "muted"));
+    if (device?.status === "withdrawn") details.append(node("p", "Sprzęt usunięty", "muted"));
     else if (activity?.active === false) details.append(node("p", "Czynność nieaktywna", "muted"));
     details.append(node("p", term.doneDate ? "Wykonano " + dateLabel(term.doneDate) : "Do wykonania",
       term.doneDate ? "pill approved" : "pill"));
@@ -163,7 +163,7 @@ export function annualPlanner(api) {
     const actions = node("div", undefined, "actions plan-row-actions");
     if (entries) {
       const move = button("Zmień miesiąc", () => openDialog(term, label, kind, true), "Zmień miesiąc · " + label + " · " + kind);
-      move.disabled = busy || conflict || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
+      move.disabled = busy || conflict || device?.status === "withdrawn" || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
       const remove = button("Usuń z planu", () => {
         if (!busy && !conflict && confirm("Usunąć z planu: " + label + " · " + kind + "?")) {
           if (change(entries.filter(item => item.id !== term.id || item.doneDate))) {
@@ -395,6 +395,10 @@ export function annualPlanner(api) {
     const term = visibleEntries().find(item => item.id === dialogState?.id);
     if (!term || term.doneDate || conflict || busy) return;
     if (dialogState.move) {
+      if (equipment[term.deviceId]?.status === "withdrawn") {
+        get("dialog-error").textContent = "Sprzęt został usunięty. Anuluj niewykonany termin w harmonogramie.";
+        return;
+      }
       const target = Number(get("dialog-to").value);
       if (!entries || !Number.isInteger(target) || target < 1 || target > 12 || occupiedMonth(entries, term.deviceId, term.activityId, target)) {
         get("dialog-error").textContent = "Wybierz miesiąc bez terminu dla tej czynności.";
@@ -432,6 +436,13 @@ export function annualPlanner(api) {
     show(nextEquipment) {
       equipment = nextEquipment;
       render();
+      if (!picker.open) return;
+      if (!pickerDevice) renderDevicePicker();
+      else if (equipment[pickerDevice]?.status !== "active") {
+        showDevicePicker();
+        get("picker-error").textContent = "Wybrane urządzenie zostało usunięte.";
+        get("picker-query").focus();
+      }
     },
     refresh,
     reset() {

@@ -9,8 +9,8 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./favicon-v18.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="./apple-touch-icon-v18.png" sizes="180x180">
-    <link rel="stylesheet" href="./styles.css?v=41">
-    <script type="module" src="./app.js?v=41"></script>
+    <link rel="stylesheet" href="./styles.css?v=42">
+    <script type="module" src="./app.js?v=42"></script>
 </head>
 <body>
   <a class="lab-skip" href="#mainContent">Przejdź do treści</a>
@@ -180,9 +180,9 @@
             </label>
             <label>Status
               <select id="filter">
+                <option value="active">Aktywne urządzenia</option>
+                <option value="withdrawn">Usunięte urządzenia</option>
                 <option value="all">Wszystkie urządzenia</option>
-                <option value="active">Aktywne</option>
-                <option value="withdrawn">Wycofane</option>
                 <option value="needs">Wymagają uzupełnienia</option>
               </select>
             </label>
@@ -302,6 +302,20 @@
       <div class="actions form-actions">
         <button type="button" id="cancel-device">Anuluj</button>
         <button type="submit" id="save-device" class="primary">Zapisz urządzenie</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="device-remove-dialog" aria-labelledby="device-remove-title" aria-describedby="device-remove-name device-remove-number">
+    <form id="device-remove-form" class="stack">
+      <h2 id="device-remove-title">Usunąć urządzenie?</h2>
+      <p id="device-remove-name"></p>
+      <p id="device-remove-number" class="muted"></p>
+      <p>Harmonogramy, wykonania i historia zostaną zachowane.</p>
+      <p id="device-remove-terms" class="muted" role="status"></p>
+      <p id="device-remove-error" class="form-error" role="alert"></p>
+      <div class="actions form-actions">
+        <button type="button" id="device-remove-cancel" class="lab-button" autofocus>Anuluj</button>
+        <button type="submit" id="device-remove-confirm" class="lab-button device-delete"><span data-icon="trash" class="lab-icon-slot"></span>Usuń</button>
       </div>
     </form>
   </dialog>

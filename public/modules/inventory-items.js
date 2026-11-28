@@ -1,5 +1,5 @@
-import { chemicalCategory, formatPolishDate } from "../utils.js?v=41";
-import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=41";
+import { chemicalCategory, formatPolishDate } from "../utils.js?v=42";
+import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=42";
 
 export function standardKind(item) {
   if (chemicalCategory(item) === "Odczynniki") return "";

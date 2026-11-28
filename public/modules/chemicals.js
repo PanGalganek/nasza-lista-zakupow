@@ -1,11 +1,11 @@
-import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=41";
-import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=41";
-import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=41";
-import { productId, requireInventoryConnection } from "./inventory-store.js?v=41";
-import { availability } from "./inventory-history.js?v=41";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=41";
-import { renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=41";
-import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=41";
+import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=42";
+import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=42";
+import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=42";
+import { productId, requireInventoryConnection } from "./inventory-store.js?v=42";
+import { availability } from "./inventory-history.js?v=42";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=42";
+import { renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=42";
+import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=42";
 
 export function createChemicalsModule({ db, firestore, registerSnapshot, reportListenerError, inventory, navigation }) {
   const { addDoc, collection, doc, onSnapshot, orderBy, query, updateDoc, writeBatch } = firestore;
