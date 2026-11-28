@@ -1,14 +1,14 @@
-import { createEquipmentModule as legacyModule } from "./equipment.js?v=40";
-import { annualPlanner } from "../equipment/planner.js?v=40";
-import { executionView } from "../equipment/execution.js?v=40";
-import { registryPanel } from "../equipment/registry-ui.js?v=40";
-import { equipmentStore } from "../equipment/firestore-store.js?v=40";
-import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=40";
-import { monthlyNames } from "../equipment/plan-model.js?v=40";
-import { byId } from "./ui.js?v=40";
+import { createEquipmentModule as legacyModule } from "./equipment.js?v=41";
+import { annualPlanner } from "../equipment/planner.js?v=41";
+import { executionView } from "../equipment/execution.js?v=41";
+import { registryPanel } from "../equipment/registry-ui.js?v=41";
+import { equipmentStore } from "../equipment/firestore-store.js?v=41";
+import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=41";
+import { monthlyNames } from "../equipment/plan-model.js?v=41";
+import { byId } from "./ui.js?v=41";
 
 export function createEquipmentV38(dependencies) {
-  const { db, firestore, registerSnapshot, reportListenerError, navigation, userId } = dependencies;
+  const { db, firestore, registerSnapshot, reportListenerError, userId } = dependencies;
   const { doc, collection, onSnapshot } = firestore;
   let mode, route, latestRegistry, legacyStop;
   let workspaceStops = [];
@@ -20,10 +20,7 @@ export function createEquipmentV38(dependencies) {
   const api = equipmentStore({ db, firestore, userId, canWrite: enabled });
   const plan = annualPlanner(api);
   const execution = executionView(api);
-  const registry = registryPanel(api, id => {
-    navigation.go("equipment/history");
-    execution.showHistory(id);
-  }, enabled);
+  const registry = registryPanel(api, enabled);
   const panel = () => route?.split("/")[1] ?? "registry";
   const workspace = byId("equipmentV38");
   const failure = error => reportListenerError("Sprzęt", error);
@@ -58,7 +55,7 @@ export function createEquipmentV38(dependencies) {
       plan.show(latestRegistry.state.equipment);
       plan.refresh();
     }
-    if (chosen === "execution" || chosen === "history") {
+    if (chosen === "execution") {
       execution.show(latestRegistry.state);
       execution.refresh();
     }
@@ -68,7 +65,7 @@ export function createEquipmentV38(dependencies) {
     if (workspaceStops.length) return;
     const calendar = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      if (panel() === "history" || panel() === "execution") execution.refresh();
+      if (panel() === "execution") execution.refresh();
       warnings();
     }, 60000);
     workspaceStops = [
@@ -77,7 +74,7 @@ export function createEquipmentV38(dependencies) {
       onSnapshot(collection(db, "equipmentYears"), snapshot => {
         api.setHeaders(snapshot.docs.map(record => [Number(record.id), record.data()]));
         if (panel() === "schedule") plan.refresh();
-        if (panel() === "history" || panel() === "execution") execution.refresh();
+        if (panel() === "execution") execution.refresh();
         warnings();
       }, failure),
     ];
@@ -95,7 +92,7 @@ export function createEquipmentV38(dependencies) {
         : mode == null ? "Wczytywanie modułu sprzętu…" : "";
     byId("addEquipment").hidden = mode !== "legacy" && !(enabled() && chosen === "registry");
     workspace.dataset.readonly = String(!enabled());
-    for (const name of ["registry","schedule","execution","history"]) byId("equipment-" + name).hidden = name !== chosen;
+    for (const name of ["registry","schedule","execution"]) byId("equipment-" + name).hidden = name !== chosen;
     for (const button of workspace.querySelectorAll(".equipment-tabs [data-route]")) {
       button.setAttribute("aria-pressed", String(button.dataset.route === "equipment/" + chosen));
     }

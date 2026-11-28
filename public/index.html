@@ -9,8 +9,8 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./favicon-v18.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="./apple-touch-icon-v18.png" sizes="180x180">
-    <link rel="stylesheet" href="./styles.css?v=40">
-    <script type="module" src="./app.js?v=40"></script>
+    <link rel="stylesheet" href="./styles.css?v=41">
+    <script type="module" src="./app.js?v=41"></script>
 </head>
 <body>
   <a class="lab-skip" href="#mainContent">Przejdź do treści</a>
@@ -171,7 +171,6 @@
         <button type="button" class="lab-button" data-route="equipment/registry" aria-pressed="true">Rejestr sprzętu</button>
         <button type="button" class="lab-button" data-route="equipment/schedule" aria-pressed="false">Harmonogram</button>
         <button type="button" class="lab-button" data-route="equipment/execution" aria-pressed="false">Realizacja</button>
-        <button type="button" class="lab-button" data-route="equipment/history">Historia</button>
       </nav>
       <section id="equipment-registry" aria-label="Rejestr sprzętu"><p id="eq-message" role="status" class="lab-muted"></p>
         <div class="card panel registry-toolbar">
@@ -273,17 +272,6 @@
           <summary id="plan-source-title">Harmonogram źródłowy</summary>
           <p class="muted">Kopia zawiera miesiące planowane i daty wykonania. Rok źródłowego planu jest nieustalony, więc pozycje są dostępne tutaj.</p>
           <div id="plan-source-rows" class="stack"></div>
-        </details>
-      </section>
-      <section id="equipment-history" aria-label="Historia sprzętu" hidden>
-        <details id="exec-history" class="card panel exec-fold" open>
-          <summary>Historia wykonań i korekt</summary>
-          <label>Urządzenie
-            <select id="exec-history-device"></select>
-          </label>
-          <label>Rok planu <select id="history-year"></select></label><p id="exec-history-scope" class="muted"></p>
-          <div id="exec-history-rows" class="stack"></div>
-          <div id="exec-history-source" class="stack" hidden></div>
         </details>
       </section>
   <dialog id="device-dialog" aria-labelledby="dialog-title">

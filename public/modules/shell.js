@@ -1,5 +1,5 @@
-import { icon, fillIcons } from "./icons.js?v=40";
-import { byId, createElement } from "./ui.js?v=40";
+import { icon, fillIcons } from "./icons.js?v=41";
+import { byId, createElement } from "./ui.js?v=41";
 
 const top = [
   ["inventory", "Odczynniki i wzorce", "Rejestr, magazyn i receptury", "flask", "blue", "Odczynniki"],
@@ -38,7 +38,7 @@ for (const [route, title, description, symbol, tone, screen] of top) {
 for (const [key, title, description, symbol, tone, section] of stock) {
   routes.set("inventory/" + key, { title, description, symbol, tone, screen: "Odczynniki", section });
 }
-for (const [key, title] of [["registry","Rejestr sprzętu"],["schedule","Harmonogram sprzętu"],["execution","Realizacja harmonogramu"],["history","Historia sprzętu"]]) {
+for (const [key, title] of [["registry","Rejestr sprzętu"],["schedule","Harmonogram sprzętu"],["execution","Realizacja harmonogramu"]]) {
   routes.set("equipment/" + key, { title, screen: "Wzorcowanie" });
 }
 for (const [key, title, description, symbol, tone] of work) {

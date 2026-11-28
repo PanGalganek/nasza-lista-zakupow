@@ -1,5 +1,5 @@
-import { activityLabel, searchText } from "./model.js?v=40";
-import { editDevice, needsDetails } from "./registry-model.js?v=40";
+import { activityLabel, searchText } from "./model.js?v=41";
+import { editDevice, needsDetails } from "./registry-model.js?v=41";
 
 const get = id => document.getElementById(id);
 const sort = new Intl.Collator("pl", { numeric: true });
@@ -21,7 +21,7 @@ function field(label, input) {
   return control;
 }
 
-export function registryPanel(api, openHistory, canWrite) {
+export function registryPanel(api, canWrite) {
   let state = { equipment: {} };
   let opened, pending = false;
   const dialog = get("device-dialog");
@@ -57,7 +57,6 @@ export function registryPanel(api, openHistory, canWrite) {
       for (const row of device.activities) activities.append(el("li", activityLabel(row) + (row.active ? "" : " · Nieaktywna")));
       info.append(activities);
       const actions = el("div", "", "lab-actions");
-      actions.append(btn("Historia", () => openHistory(device.id)));
       if (canWrite()) {
         actions.append(btn("Edytuj", () => edit(device)),
           btn(device.status === "active" ? "Wycofaj" : "Przywróć", () => changeStatus(device)));
