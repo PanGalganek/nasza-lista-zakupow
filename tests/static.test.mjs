@@ -71,8 +71,8 @@ test("the dashboard links directly to warnings and affected lots can be replenis
   assert.match(modules, /createButton\("Otwórz pozycję", [^\n]+\(\) => openPosition\(lot\)/);
   assert.match(modules, /presentForm\("Edytuj partię"\)/);
   assert.match(modules, /buildChemicalAlerts\(categoryItems, threshold\)/);
-  assert.match(app, /\.\/modules\/chemicals\.js\?v=40/);
-  assert.match(html, /\.\/app\.js\?v=40/);
+  assert.match(app, /\.\/modules\/chemicals\.js\?v=41/);
+  assert.match(html, /\.\/app\.js\?v=41/);
 });
 
 test("all visible full dates use the Polish day-month-year format", () => {
@@ -107,24 +107,25 @@ test("all local JavaScript imports use one cache version", () => {
   const localImports = [...`${app}\n${modules}`.matchAll(/from "(\.{1,2}\/[^"?]+\.js(?:\?v=\d+(?:\.\d+)?)?)"/g)]
     .map((match) => match[1]);
   assert.ok(localImports.length > 0);
-  assert.ok(localImports.every((path) => path.endsWith("?v=40")));
+  assert.ok(localImports.every((path) => path.endsWith("?v=41")));
 });
 
-test("equipment panels and their full module graph are available in the v38 app shell", async () => {
-  for (const panel of ["registry","schedule","execution","history"]) {
+test("only the three equipment panels and their module graph are in the app shell", async () => {
+  for (const panel of ["registry","schedule","execution"]) {
     assert.ok(html.includes('data-route="equipment/' + panel + '"'));
     assert.ok(html.includes('id="equipment-' + panel + '"'));
   }
+  assert.doesNotMatch(html, /data-route="equipment\/history"|id="equipment-history"|id="exec-history"/);
   const directory = new URL("../public/equipment/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".js"));
   for (const name of names) {
-    assert.ok(serviceWorker.includes("./equipment/" + name + "?v=40"), name);
+    assert.ok(serviceWorker.includes("./equipment/" + name + "?v=41"), name);
     const content = await readFile(new URL(name, directory), "utf8");
     for (const [, path] of content.matchAll(/from "(\.{1,2}\/[^"]+\.js[^"]*)"/g)) {
-      assert.ok(path.endsWith("?v=40"), path);
+      assert.ok(path.endsWith("?v=41"), path);
     }
   }
-  assert.ok(serviceWorker.includes("./modules/equipment-v38.js?v=40"));
+  assert.ok(serviceWorker.includes("./modules/equipment-v38.js?v=41"));
 });
 
 test("PWA caches PNG icons for Android, Apple Home Screen, and browser tabs", async () => {
@@ -153,11 +154,11 @@ test("PWA caches PNG icons for Android, Apple Home Screen, and browser tabs", as
     assert.equal(png[25], 2, "Opaque RGB icon");
   }));
   assert.match(serviceWorker, /APP_SHELL/);
-  assert.match(serviceWorker, /const CACHE_NAME = "e-lab-v40"/);
-  assert.match(html, /styles\.css\?v=40/);
-  assert.match(serviceWorker, /styles\.css\?v=40/);
+  assert.match(serviceWorker, /const CACHE_NAME = "e-lab-v41"/);
+  assert.match(html, /styles\.css\?v=41/);
+  assert.match(serviceWorker, /styles\.css\?v=41/);
   assert.match(serviceWorker, /\.\/modules\/chemicals\.js/);
-  for (const name of ["icons", "navigation", "shell", "inventory-statistics", "inventory-statistics-data", "water-plan", "water-store", "water-monitoring"]) assert.ok(serviceWorker.includes(`./modules/${name}.js?v=40`));
+  for (const name of ["icons", "navigation", "shell", "inventory-statistics", "inventory-statistics-data", "water-plan", "water-store", "water-monitoring"]) assert.ok(serviceWorker.includes(`./modules/${name}.js?v=41`));
 });
 
 test("Firebase deployment uses Application Default Credentials", () => {

@@ -1,7 +1,10 @@
-import { byId, notify } from "./ui.js?v=40";
-import { routes } from "./shell.js?v=40";
+import { byId, notify } from "./ui.js?v=41";
+import { routes } from "./shell.js?v=41";
 
 export const routeParent = (route) => route.includes("/") ? route.split("/")[0] : "home";
+
+// An old history bookmark or browser entry now opens the equipment registry.
+const availableRoute = route => route === "equipment/history" ? "equipment" : route;
 
 function address(route) {
   return location.pathname + location.search + (route === "home" ? "" : "#" + route);
@@ -56,10 +59,11 @@ export function createNavigation(render) {
 
   function start() {
     if (current) return;
-    const hash = location.hash.slice(1);
+    const hash = availableRoute(location.hash.slice(1));
     const entry = history.state;
-    if (entry?.elab && routes.has(entry.route)) {
-      current = { ...entry, modal: null };
+    const savedRoute = availableRoute(entry?.route);
+    if (entry?.elab && routes.has(savedRoute)) {
+      current = { ...entry, route: savedRoute, modal: null };
       history.replaceState(current, "", address(current.route));
     } else {
       current = makeState("home", 0, null);
@@ -175,7 +179,9 @@ export function createNavigation(render) {
       requested = false;
       return;
     }
-    const next = event.state?.elab && routes.has(event.state.route) ? event.state : makeState("home", 0, null);
+    const entry = event.state;
+    const route = availableRoute(entry?.route);
+    const next = entry?.elab && routes.has(route) ? { ...entry, route } : makeState("home", 0, null);
     if (overlay && next.modal === current.modal) return;
     if (overlay && !closeApproved && !canClose()) {
       requested = true;
@@ -188,7 +194,7 @@ export function createNavigation(render) {
     if (next.route !== prior) scrollPositions.set(prior, scrollY);
     if (overlay) finish();
     current = { ...next, modal: null };
-    if (next.modal || !event.state?.elab) history.replaceState(current, "", address(current.route));
+    if (next.modal || !entry?.elab || route !== entry.route) history.replaceState(current, "", address(current.route));
     if (current.route !== prior) paint(current.route, true, restoreWarnings);
   });
 

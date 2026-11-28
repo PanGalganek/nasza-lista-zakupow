@@ -391,6 +391,8 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 
 /* Equipment panels share the application's surfaces and controls. */
 #equipmentModeNotice:empty, #eq-message:empty { display: none; }
+#equipmentV38 .equipment-tabs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); align-items: stretch; }
+#equipmentV38 .equipment-tabs > .lab-button { min-width: 0; padding-inline: clamp(4px,1.2vw,12px); text-align: center; }
 #equipmentV38 .lab-button[aria-pressed=true] {
   color: var(--lab-primary-strong); background: var(--lab-blue-soft); border-color: #b8cdfb;
 }

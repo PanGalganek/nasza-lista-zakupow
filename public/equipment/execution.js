@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=40";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=40";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=40";
+import { activityLabel, searchText } from "./model.js?v=41";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=41";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=41";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -51,8 +51,8 @@ export function executionView(api) {
   const dialog = get("dialog");
   const history = get("history");
   const historyPeriod = document.getElementById("history-year");
-  const historyVisible = () => history.open && !history.closest("#equipment-history")?.hidden;
-  const more = button("Pokaż starsze zdarzenia", () => refreshHistory(true));
+  const historyVisible = () => history?.open && !history.closest("#equipment-history")?.hidden;
+  const more = history && button("Pokaż starsze zdarzenia", () => refreshHistory(true));
   options(get("month"), monthlyNames.map((month, i) => [i + 1, month]), selection.month);
 
   function equipmentText(device) {
@@ -318,15 +318,18 @@ export function executionView(api) {
   get("month").onchange = () => setPeriod(selection.year, Number(get("month").value));
   get("today").onclick = () => setPeriod(current.year, current.month, true);
   get("query").oninput = get("filter").onchange = renderRows;
-  history.ontoggle = () => {
-    if (history.open && !source) historyKey = undefined;
-    if (history.open) refreshHistory();
-  };
-  get("history-device").onchange = () => refreshHistory();
-  if (historyPeriod) historyPeriod.onchange = () => {
-    historyYear = Number(historyPeriod.value);
-    refreshHistory();
-  };
+  // The separate local register tool still mounts its history panel.
+  if (history) {
+    history.ontoggle = () => {
+      if (history.open && !source) historyKey = undefined;
+      if (history.open) refreshHistory();
+    };
+    get("history-device").onchange = () => refreshHistory();
+    if (historyPeriod) historyPeriod.onchange = () => {
+      historyYear = Number(historyPeriod.value);
+      refreshHistory();
+    };
+  }
   get("cancel").onclick = () => { if (!busy) dialog.close(); };
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
 
@@ -360,8 +363,10 @@ export function executionView(api) {
   return {
     show(registry) {
       equipment = registry.equipment;
-      assignments = registry.mapping.assignments;
-      renderHistoryOptions();
+      if (history) {
+        assignments = registry.mapping.assignments;
+        renderHistoryOptions();
+      }
       render();
     },
     refresh,
