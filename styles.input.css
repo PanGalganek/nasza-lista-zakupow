@@ -391,7 +391,7 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 
 /* Equipment panels share the application's surfaces and controls. */
 #equipmentModeNotice:empty, #eq-message:empty { display: none; }
-#equipmentV38 .lab-button[aria-pressed=true], #equipmentV38 .plan-month:has(input:checked) {
+#equipmentV38 .lab-button[aria-pressed=true] {
   color: var(--lab-primary-strong); background: var(--lab-blue-soft); border-color: #b8cdfb;
 }
 #equipmentV38 .stack { display: grid; gap: 9px; }
@@ -423,22 +423,18 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 :is(.form-error,[data-tone=error]) { color: var(--lab-danger); }
 #equipmentV38 .form-error:empty { display: none; }
 #equipmentV38 .year-picker input { width: 100px; }
-#equipmentV38 :is(.plan-counts,.plan-grid) { display: grid; grid-template-columns: repeat(12,minmax(0,1fr)); gap: 4px; }
-#equipmentV38 .plan-counts li, #equipmentV38 .execution-progress > div { padding: 6px; background: var(--lab-blue-soft); border-radius: 8px; }
-#equipmentV38 .plan-counts li { display: grid; text-align: center; }
-#equipmentV38 .plan-desktop { overflow: auto; max-height: 72vh; }
-#equipmentV38 .plan-table { width: 100%; min-width: 770px; table-layout: fixed; border-collapse: separate; border-spacing: 0; }
-#equipmentV38 .plan-table :is(th,td) { border-bottom: 1px solid var(--lab-border); text-align: center; padding: 4px; overflow-wrap: anywhere; }
-#equipmentV38 .plan-table th:first-child { width: 16%; }
-#equipmentV38 .plan-table th:nth-child(2), #equipmentV38 .plan-table th:last-child { width: 12%; }
-#equipmentV38 .plan-table thead th { position: sticky; top: 0; background: #f7f9fd; z-index: 1; }
-#equipmentV38 .plan-table small { display: block; }
-#equipmentV38 .plan-table td button { font-size: .78rem; min-height: 34px; padding: 3px 5px; }
-#equipmentV38 .plan-month { min-height: 40px; display: grid; place-items: center; border-radius: 8px; }
-#equipmentV38 :is(.plan-done,.plan-done-date) { color: var(--lab-ok); }
-#equipmentV38 .plan-done-date { font-size: .7rem; }
-#equipmentV38 .plan-row-actions { display: flex; flex-wrap: wrap; gap: 4px; }
-#equipmentV38 .plan-mobile { display: none; }
+#equipmentV38 .plan-months { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 7px; }
+#equipmentV38 .plan-months button { width: 100%; display: grid; place-items: center; gap: 2px; min-height: 54px; padding-inline: 5px; overflow-wrap: anywhere; }
+#equipmentV38 .plan-months button[aria-pressed=true] { color: var(--lab-primary-strong); background: var(--lab-blue-soft); border-color: var(--lab-primary); }
+#equipmentV38 .plan-months strong { font-size: .875rem; }
+#equipmentV38 .plan-rows { margin: 0; padding: 0; list-style: none; }
+#equipmentV38 .plan-rows:empty { display: none; }
+#equipmentV38 .plan-term { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px; align-items: start; }
+#equipmentV38 .plan-term-info, #equipmentV38 #plan-picker-context { overflow-wrap: anywhere; }
+#equipmentV38 .plan-term-info .pill { margin-top: 5px; }
+#equipmentV38 #plan-picker-list { max-height: 48dvh; overflow: auto; padding: 3px; }
+#equipmentV38 #plan-picker-list button { width: 100%; display: grid; text-align: left; overflow-wrap: anywhere; }
+#equipmentV38 .execution-progress > div { padding: 6px; background: var(--lab-blue-soft); border-radius: 8px; }
 #equipmentV38 .plan-source { margin-top: 12px; }
 #equipmentV38 .execution-period { grid-template-columns: minmax(0,.7fr) minmax(0,1fr) auto; align-items: end; }
 #equipmentV38 .execution-progress { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
@@ -456,14 +452,12 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 .copy-choice, #equipmentV38 .copy-footer { border-top: 1px solid var(--lab-border); padding-top: 6px; }
 #equipmentV38 .copy-choice small { display: block; }
 #equipmentV38 .copy-device legend { font-weight: 700; overflow-wrap: anywhere; }
-#equipmentV38[data-readonly=true] :is(#plan-start,#plan-edit,#plan-copy,#plan-save,#plan-approve,.execution-row button,.plan-row-actions button) { display: none; }
-@media (max-width: 1100px) {
-  #equipmentV38 .plan-desktop { display: none; }
-  #equipmentV38 .plan-mobile { display: grid; }
+#equipmentV38[data-readonly=true] :is(#plan-start,#plan-edit,#plan-copy,#plan-add,#plan-save,#plan-approve,.execution-row button,.plan-row-actions button) { display: none; }
+@media (max-width: 960px) {
+  #equipmentV38 .plan-months { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }
 @media (max-width: 650px) {
-  #equipmentV38 :is(.device-card,.execution-row,.fields) { grid-template-columns: minmax(0,1fr); }
+  #equipmentV38 :is(.device-card,.execution-row,.plan-term,.fields) { grid-template-columns: minmax(0,1fr); }
   #equipmentV38 .execution-period { grid-template-columns: minmax(0,.7fr) minmax(0,1fr); }
-  #equipmentV38 :is(.plan-counts,.plan-grid) { grid-template-columns: repeat(6,minmax(0,1fr)); }
-  #equipmentV38 .plan-grid .plan-month { background: #f3f5f8; min-height: 62px; }
+  #equipmentV38 .plan-months { grid-template-columns: repeat(3,minmax(0,1fr)); }
 }
