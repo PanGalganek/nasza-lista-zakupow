@@ -1,6 +1,6 @@
-import { monthNames } from "./constants.js?v=46";
-import { byId, createElement, iconButton, notify } from "./ui.js?v=46";
-import { formatLocalDate, formatPolishDate, isDoneInYear, shiftCalendarMonth } from "../utils.js?v=46";
+import { monthNames } from "./constants.js?v=47";
+import { byId, createElement, iconButton, notify } from "./ui.js?v=47";
+import { formatLocalDate, formatPolishDate, isDoneInYear, shiftCalendarMonth } from "../utils.js?v=47";
 
 export function createEquipmentModule({ db, firestore, registerSnapshot, reportListenerError, navigation, equipmentReadOnly = () => false }) {
   const { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, updateDoc } = firestore;

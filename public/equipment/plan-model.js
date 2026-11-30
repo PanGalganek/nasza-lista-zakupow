@@ -1,4 +1,4 @@
-import { RegistryError } from "./registry-model.js?v=46";
+import { RegistryError } from "./registry-model.js?v=47";
 
 export const monthlyNames = ["Styczeń", "Luty", "Marzec", "Kwiecień", "Maj", "Czerwiec",
   "Lipiec", "Sierpień", "Wrzesień", "Październik", "Listopad", "Grudzień"];
