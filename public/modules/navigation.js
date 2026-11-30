@@ -1,5 +1,5 @@
-import { byId, notify } from "./ui.js?v=45";
-import { routes } from "./shell.js?v=45";
+import { byId, notify } from "./ui.js?v=46";
+import { routes } from "./shell.js?v=46";
 
 export const routeParent = (route) => route.includes("/") ? route.split("/")[0] : "home";
 

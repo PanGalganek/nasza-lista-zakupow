@@ -1,5 +1,5 @@
-import { evolvePlan } from "./plan-model.js?v=45";
-import { RegistryError } from "./registry-model.js?v=45";
+import { evolvePlan } from "./plan-model.js?v=46";
+import { RegistryError } from "./registry-model.js?v=46";
 
 export function copyCandidates(approved, equipment) {
   return (approved?.entries ?? []).filter(({ deviceId, activityId }) => {

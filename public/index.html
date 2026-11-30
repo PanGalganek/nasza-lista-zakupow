@@ -9,8 +9,8 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./favicon-v18.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="./apple-touch-icon-v18.png" sizes="180x180">
-    <link rel="stylesheet" href="./styles.css?v=45">
-    <script type="module" src="./app.js?v=45"></script>
+    <link rel="stylesheet" href="./styles.css?v=46">
+    <script type="module" src="./app.js?v=46"></script>
 </head>
 <body>
   <a class="lab-skip" href="#mainContent">Przejdź do treści</a>
@@ -226,7 +226,10 @@
           </label>
         </div>
         <div id="exec-rows" class="stack" aria-label="Czynności wybranego miesiąca"></div>
-
+        <details id="exec-source" class="card panel exec-fold">
+          <summary>Wykonania z harmonogramu źródłowego</summary>
+          <div id="exec-source-rows" class="stack" aria-live="polite"></div>
+        </details>
       </section>
       <section id="equipment-schedule" hidden aria-label="Harmonogram sprzętu">
         <div class="card panel registry-toolbar">
@@ -259,7 +262,7 @@
                 <h3 id="plan-month-title"></h3>
                 <p id="plan-month-total" class="muted"></p>
               </div>
-              <button type="button" id="plan-add" class="primary">Dodaj sprzęt do miesiąca</button>
+              <button type="button" id="plan-add" class="primary" hidden>Dodaj sprzęt do miesiąca</button>
             </div>
             <div id="plan-filters" class="fields">
               <label>Szukaj sprzętu <input id="plan-query" type="search" placeholder="Nazwa lub numer ewidencyjny"></label>
@@ -269,11 +272,6 @@
             <ul id="plan-rows" class="stack plan-rows" aria-label="Zaplanowane czynności"></ul>
           </section>
         </div>
-        <details class="card panel plan-source">
-          <summary id="plan-source-title">Harmonogram źródłowy</summary>
-          <p class="muted">Kopia zawiera miesiące planowane i daty wykonania. Rok źródłowego planu jest nieustalony, więc pozycje są dostępne tutaj.</p>
-          <div id="plan-source-rows" class="stack"></div>
-        </details>
       </section>
   <dialog id="device-dialog" aria-labelledby="dialog-title">
     <form id="device-form" class="stack">
@@ -384,14 +382,13 @@
   </dialog>
   <dialog id="plan-dialog" aria-labelledby="plan-dialog-title">
     <form id="plan-dialog-form" class="stack">
-      <h2 id="plan-dialog-title"></h2>
+      <h2 id="plan-dialog-title">Zmień miesiąc terminu</h2>
       <p id="plan-dialog-item" class="muted"></p>
-      <label id="plan-dialog-target">Nowy miesiąc <select id="plan-dialog-to" required></select></label>
-      <label id="plan-dialog-date-field">Rzeczywista data wykonania <input id="plan-dialog-date" type="date" required></label>
+      <label>Nowy miesiąc <select id="plan-dialog-to" required></select></label>
       <p id="plan-dialog-error" class="form-error" role="status"></p>
       <div class="actions form-actions">
         <button type="button" id="plan-dialog-cancel">Anuluj</button>
-        <button type="submit" class="primary" id="plan-dialog-save"></button>
+        <button type="submit" class="primary" id="plan-dialog-save">Zapisz zmianę</button>
       </div>
     </form>
   </dialog>

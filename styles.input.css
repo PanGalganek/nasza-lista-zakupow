@@ -443,7 +443,6 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 #plan-picker-list { max-height: 48dvh; overflow: auto; padding: 3px; }
 #equipmentV38 #plan-picker-list button { width: 100%; display: grid; text-align: left; overflow-wrap: anywhere; }
 #equipmentV38 .execution-progress > div { padding: 6px; background: var(--lab-blue-soft); border-radius: 8px; }
-#equipmentV38 .plan-source { margin-top: 12px; }
 #equipmentV38 .execution-period { grid-template-columns: minmax(0,.7fr) minmax(0,1fr) auto; align-items: end; }
 #equipmentV38 .execution-progress { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
 #equipmentV38 progress { display: block; width: 100%; height: 8px; margin-top: 5px; appearance: none; border-radius: 9px; overflow: hidden; background: #dce6f3; }
@@ -451,7 +450,7 @@ body:has(.lab-dialog[open]) { overflow: hidden; }
 #equipmentV38 progress::-webkit-progress-value { background: var(--lab-primary); }
 #equipmentV38 progress::-moz-progress-bar { background: var(--lab-primary); }
 #equipmentV38 .warning-term { display: grid; text-align: left; }
-#equipmentV38 :is(.exec-fold,.plan-source) summary { font-weight: 700; padding-block: 8px; cursor: pointer; }
+#equipmentV38 .exec-fold summary { font-weight: 700; padding-block: 8px; cursor: pointer; }
 #equipmentV38 dialog { margin: auto; width: min(720px,calc(100% - 24px)); max-height: calc(100dvh - 24px); padding: 15px; border: 1px solid var(--lab-border); border-radius: var(--lab-card-radius); color: var(--lab-text); }
 #equipmentV38 dialog::backdrop { background: #15223d66; }
 #equipmentV38 #device-dialog { overflow: hidden; }

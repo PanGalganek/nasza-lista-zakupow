@@ -1,11 +1,11 @@
-import { createEquipmentModule as legacyModule } from "./equipment.js?v=45";
-import { annualPlanner } from "../equipment/planner.js?v=45";
-import { executionView } from "../equipment/execution.js?v=45";
-import { registryPanel } from "../equipment/registry-ui.js?v=45";
-import { equipmentStore } from "../equipment/firestore-store.js?v=45";
-import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=45";
-import { monthlyNames } from "../equipment/plan-model.js?v=45";
-import { byId } from "./ui.js?v=45";
+import { createEquipmentModule as legacyModule } from "./equipment.js?v=46";
+import { annualPlanner } from "../equipment/planner.js?v=46";
+import { executionView } from "../equipment/execution.js?v=46";
+import { registryPanel } from "../equipment/registry-ui.js?v=46";
+import { equipmentStore } from "../equipment/firestore-store.js?v=46";
+import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=46";
+import { monthlyNames } from "../equipment/plan-model.js?v=46";
+import { byId } from "./ui.js?v=46";
 
 export function createEquipmentV38(dependencies) {
   const { db, firestore, registerSnapshot, reportListenerError, userId } = dependencies;
@@ -47,7 +47,7 @@ export function createEquipmentV38(dependencies) {
       if (next.overdue.length) text.push("Zaległe: " + next.overdue.length);
       if (next.upcoming.length) text.push("Kolejny miesiąc · " + monthlyNames[next.next.month - 1] + " " + next.next.year + ": " + next.upcoming.length);
       banner.textContent = text.join(" · ");
-      banner.classList.toggle("hidden", !text.length || panel() === "execution");
+      banner.classList.toggle("hidden", !text.length || panel() !== "registry");
     } catch (error) { if (key === generation) failure(error); }
   }
 
@@ -90,6 +90,7 @@ export function createEquipmentV38(dependencies) {
     route = next;
     if (!route) { release(); return; }
     const chosen = panel();
+    if (current() && chosen !== "registry") byId("upcomingWzorcowanieAlert").classList.add("hidden");
     byId("equipmentLegacy").hidden = mode !== "legacy" && mode !== "preparing";
     workspace.hidden = !current();
     byId("equipmentModeNotice").textContent = mode === "paused"
