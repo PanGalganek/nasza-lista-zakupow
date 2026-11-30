@@ -1,5 +1,5 @@
-import { chemicalCategory, formatPolishDate } from "../utils.js?v=42";
-import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=42";
+import { chemicalCategory, formatPolishDate } from "../utils.js?v=43";
+import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=43";
 
 export function standardKind(item) {
   if (chemicalCategory(item) === "Odczynniki") return "";
@@ -14,21 +14,104 @@ export function standardKind(item) {
   return periodic === regular ? "" : periodic ? "O" : "B";
 }
 
-export function legacyCatalogKey(item) {
-  const prefix = String(item.group || "").split("/")[0].trim();
-  if (!prefix || !item.name?.trim()) return "";
-  const normal = (value) => String(value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("pl");
-  return JSON.stringify([chemicalCategory(item), standardKind(item), prefix, item.name,
-    item.producer, item.cas, item.formula, item.orderDescription,
-    item.packageAmount, item.packageUnit, item.orderPackaging?.amount, item.orderPackaging?.unit, item.orderPackages].map(normal));
-}
-
-export function orderItemKey(lot) {
-  const legacy = !lot.productId && legacyCatalogKey(lot);
-  return legacy ? `legacy:${legacy}` : `product:${lot.productId || lot.id}:${standardKind(lot)}`;
-}
-
 const catalogText = (value) => String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("pl");
+const commercialFields = ["producer", "formula", "cas"];
+const partPrefix = (lot) => catalogText(String(lot.group || "").split("/")[0]);
+const commercialValues = (lot) => [...commercialFields.map((field) => catalogText(lot[field])), units[lot.packageUnit]?.[0]];
+const byRegistration = (a, b) => (a.timestamp || 0) - (b.timestamp || 0) || a.id.localeCompare(b.id);
+
+export function legacyCatalogKey(lot, kind = standardKind(lot)) {
+  const prefix = partPrefix(lot);
+  const name = catalogText(lot.name);
+  return prefix && name ? JSON.stringify([chemicalCategory(lot), kind, prefix, name]) : "";
+}
+
+export function orderItemKey(rootId, kind) {
+  return JSON.stringify([rootId, kind]);
+}
+
+const profileSlot = (kind) => kind === "O" ? "periodic" : kind === "B" ? "regular" : "common";
+const purchaseFields = {
+  description: (lot) => lot.orderDescription?.trim() || undefined,
+  packaging: (lot) => lot.orderPackaging || undefined,
+  packages: (lot) => lot.orderPackages,
+};
+const purchaseKey = (key, value) => key === "packaging" ? JSON.stringify([value.amount, value.unit]) : value;
+
+function purchasingData(lots, stored) {
+  const options = Object.fromEntries(Object.entries(purchaseFields).map(([field, read]) => {
+    const values = new Map();
+    for (const lot of lots) {
+      const value = read(lot);
+      if (value === undefined) continue;
+      const key = purchaseKey(field, value);
+      if (!values.has(key)) values.set(key, { value, lots: [] });
+      values.get(key).lots.push(lot);
+    }
+    return [field, [...values.values()]];
+  }));
+  const conflicts = Object.keys(options).filter((field) => options[field].length > 1);
+  const saved = stored && Object.hasOwn(stored, "description");
+  const profile = saved ? stored : Object.fromEntries(Object.entries(options).flatMap(([field, entries]) =>
+    entries.length === 1 ? [[field, entries[0].value]] : []));
+  return { profile, options, conflicts: saved ? [] : conflicts };
+}
+
+export function indexOrderCatalog(lots) {
+  const records = new Map(lots.map((lot) => [lot.id, lot]));
+  const raw = new Map();
+  for (const lot of lots) {
+    const rootId = lot.productId || lot.id;
+    const kind = standardKind(lot);
+    const key = orderItemKey(rootId, kind);
+    if (!raw.has(key)) raw.set(key, { root: records.get(rootId) || lot, kind, explicit: Boolean(lot.productId), lots: [] });
+    const variant = raw.get(key);
+    variant.explicit ||= Boolean(lot.productId);
+    variant.lots.push(lot);
+  }
+  const candidates = new Map();
+  for (const [key, variant] of raw) {
+    const family = legacyCatalogKey(variant.root, variant.kind) || key;
+    if (!candidates.has(family)) candidates.set(family, []);
+    candidates.get(family).push(variant);
+  }
+  const items = new Map();
+  const byLot = new Map();
+  for (const family of candidates.values()) {
+    family.sort((a, b) => Number(b.explicit) - Number(a.explicit) || byRegistration(a.root, b.root));
+    const known = family.map(({ root }) => commercialValues(root));
+    const differentVariants = known[0].some((_, index) => new Set(known.map((values) => values[index]).filter(Boolean)).size > 1);
+    const separate = family.filter(({ explicit }) => explicit).length > 1 || differentVariants
+      || family.some(({ root, kind }) => root.orderProfiles?.[profileSlot(kind)]?.separate === true);
+    for (const variants of separate ? family.map((variant) => [variant]) : [family]) {
+      const { root: product, kind } = variants[0];
+      const key = orderItemKey(product.id, kind);
+      const slot = profileSlot(kind);
+      const parts = variants.flatMap((variant) => variant.lots);
+      const stored = product.orderProfiles?.[slot];
+      const entry = { key, product, kind, slot, lots: parts, stored, canSeparate: variants.length > 1,
+        ...purchasingData(parts, stored) };
+      items.set(key, entry);
+      for (const part of parts) byLot.set(part.id, entry);
+    }
+  }
+  return { items, byLot };
+}
+
+export function orderProfileVersion(entry) {
+  const parts = new Map([entry.product, ...entry.lots].map((lot) => [lot.id, lot]));
+  return JSON.stringify([...parts.values()].sort(byRegistration).map((lot) => [
+    lot.id, lot.productId, legacyCatalogKey(lot), commercialValues(lot), lot.timestamp,
+    ...Object.entries(purchaseFields).map(([field, read]) => {
+      const value = read(lot);
+      return value === undefined ? null : purchaseKey(field, value);
+    }),
+    Object.keys(lot.orderProfiles || {}).sort().map((slot) => {
+      const profile = lot.orderProfiles[slot];
+      return [slot, profile.description, profile.packaging && purchaseKey("packaging", profile.packaging), profile.packages, profile.separate];
+    }),
+  ]));
+}
 
 export function indexCatalog(lots) {
   const records = new Map(lots.map((lot) => [lot.id, lot]));

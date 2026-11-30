@@ -18,6 +18,7 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { createInventoryStore } from "../public/modules/inventory-store.js";
+import { indexOrderCatalog } from "../public/modules/inventory-items.js";
 import { quantity } from "../public/modules/inventory-quantity.js";
 import { createWaterStore } from "../public/modules/water-store.js";
 import { waterAnnualId, waterCompleted, waterPlan } from "../public/modules/water-plan.js";
@@ -300,6 +301,49 @@ test("optional purchasing data is validated and stays on the root when receiving
   await assertSucceeds(updateDoc(lot, { expiry: "2028-03-02", orderPackages: 2 }));
   assert.equal((await getDoc(lot)).data().orderDescription, undefined);
   await assertSucceeds(updateDoc(root, { orderDescription: "", orderPackaging: null }));
+});
+
+test("shared purchasing data is validated, preserved on receipts and protected from concurrent edits", async () => {
+  const db = testEnvironment.authenticatedContext(allowedUid).firestore();
+  const other = testEnvironment.authenticatedContext(allowedUid).firestore();
+  const firestore = { collection, doc, runTransaction, serverTimestamp };
+  const store = createInventoryStore(db, firestore), second = createInventoryStore(other, firestore);
+  const root = doc(db, "odczynniki", "a");
+  const sibling = doc(db, "odczynniki", "b");
+  const fields = { name: "Wzorzec testowy", group: "II-2/1", usage: "", received: "", expiry: "2028-03-01",
+    category: "Wzorce", timestamp: 1, ordered: false, packageAmount: quantity("100", "ml"), packageUnit: "ml" };
+  const legacy = { ...fields, group: "II-2/2", timestamp: 2, orderDescription: "Opis zachowany" };
+  await setDoc(root, fields);
+  await setDoc(sibling, legacy);
+  const catalog = async () => indexOrderCatalog((await getDocs(collection(db, "odczynniki"))).docs.map((row) => ({ id: row.id, ...row.data() })));
+  const entry = (await catalog()).byLot.get("b");
+  assert.equal(entry.profile.description, legacy.orderDescription);
+  const profile = { description: "Nowy opis SO₄²⁻", packaging: { amount: quantity("120", "ml"), unit: "ml" }, packages: 2 };
+  const result = await Promise.allSettled([
+    store.saveOrderProfile(entry, profile),
+    second.saveOrderProfile(entry, { ...profile, description: "Opis z drugiego klienta" }),
+  ]);
+  assert.equal(result.filter((row) => row.status === "fulfilled").length, 1);
+  assert.ok(result.some((row) => row.status === "rejected" && /innym oknie/.test(row.reason.message)));
+  const shared = (await getDoc(root)).data().orderProfiles.common;
+  assert.equal((await catalog()).byLot.get("b").profile.description, shared.description);
+  assert.deepEqual((await getDoc(sibling)).data(), legacy);
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, packages: 0 } }));
+  await assertFails(updateDoc(root, { "orderProfiles.extra": profile }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, packaging: { amount: 1, unit: "gal" } } }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, description: "x".repeat(4001) } }));
+  const unapproved = testEnvironment.unauthenticatedContext().firestore();
+  await assertFails(updateDoc(doc(unapproved, "odczynniki", "a"), { "orderProfiles.common": profile }));
+  const received = { ...fields, group: "II-2/3", lotNumber: "NOWA", productId: "a", timestamp: 3 };
+  await store.receive([{ fields: received, initial: fields.packageAmount }], "shared-order-receipt");
+  const { anchor } = (await getDoc(store.ref("events", "shared-order-receipt"))).data();
+  const fresh = doc(db, "odczynniki", anchor);
+  assert.deepEqual((await getDoc(fresh)).data(), received);
+  await assertFails(updateDoc(fresh, { "orderProfiles.common": profile }));
+  const inherited = (await catalog()).byLot.get(anchor);
+  assert.equal(inherited.key, entry.key);
+  assert.deepEqual(inherited.profile, shared);
+  await assertSucceeds(updateDoc(root, { expiry: "2028-03-02" }));
 });
 
 test("invalid edits are rejected without corrupting an existing chemical", async () => {

@@ -1,4 +1,4 @@
-import { icon } from "./icons.js?v=42";
+import { icon } from "./icons.js?v=43";
 
 export const byId = (id) => document.getElementById(id);
 const messageTimers = new WeakMap();

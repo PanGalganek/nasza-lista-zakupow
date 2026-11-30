@@ -1,9 +1,9 @@
-import { formatLocalDate, formatPolishDate } from "../utils.js?v=42";
-import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=42";
-import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=42";
-import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=42";
-import { indexCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=42";
-import { icon } from "./icons.js?v=42";
+import { formatLocalDate, formatPolishDate } from "../utils.js?v=43";
+import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=43";
+import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=43";
+import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=43";
+import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=43";
+import { icon } from "./icons.js?v=43";
 
 const textValue = (value) => typeof value === "string";
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -134,6 +134,7 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
   let registryById = new Map();
   let byProduct = new Map();
   let catalog = indexCatalog([]);
+  let orderCatalog = indexOrderCatalog([]);
   let orderLinesByLot = new Map();
   let orderLinesByProduct = new Map();
   let visibleCard = "";
@@ -227,7 +228,7 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
     refreshRegistry = rerender;
   }
 
-  function fields(lot = {}, editing = false, linkedReceipt = false) {
+  function fields(lot = {}, editing = false) {
     const fieldGroup = createElement("div", "lab-stack");
     const size = input("Wielkość opakowania", lot.packageAmount ? formatQuantity(lot.packageAmount, lot.packageUnit).split(/\s+(?=[^\s]+$)/)[0].replace(/\s/g, "") : "");
     const unit = unitSelect(lot.packageUnit);
@@ -236,7 +237,7 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
     const formula = input("Wzór chemiczny", lot.formula);
     const cas = input("CAS", lot.cas);
     const initial = input("Ilość początkowa", "");
-    const usedAsProduct = () => Boolean(lot.orderDescription || lot.orderPackaging)
+    const usedAsProduct = () => Boolean(lot.orderDescription || lot.orderPackaging || lot.orderProfiles)
       || rows("recipes").some((recipe) => recipe.ingredients.some((row) => row.productId === lot.id))
       || rows("methods").some((method) => method.usage.some((row) => row.key === lot.id))
       || lots.some((other) => other.productId === lot.id)
@@ -265,51 +266,8 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
     if (link) extraFields.append(field("Powiąż tylko z identycznym wariantem handlowym", link));
     extra.append(extraFields);
     fieldGroup.append(extra);
-    const orderRootId = lot.id ? productId(lot) : "";
-    const orderProduct = registryById.get(orderRootId) || lot;
-    const order = details("Dane do zamówienia");
-    const description = createElement("textarea");
-    description.rows = 5;
-    description.maxLength = orderDescriptionLimit;
-    description.value = orderProduct.orderDescription || "";
-    const orderPackage = orderProduct.orderPackaging;
-    const orderSize = input("Wielkość zamawianego opakowania",
-      orderPackage ? formatQuantity(orderPackage.amount, orderPackage.unit).split(/\s+(?=[^\s]+$)/)[0].replace(/\s/g, "") : "");
-    orderSize.inputMode = "decimal";
-    const orderUnit = unitSelect(orderPackage?.unit);
-    const orderCount = input("Domyślna liczba zamawianych opakowań", orderProduct.orderPackages || 1, "number");
-    orderCount.min = "1";
-    orderCount.max = "10000";
-    const originalOrder = [description.value, orderSize.value, orderUnit.value, orderCount.value];
-    const orderFields = createElement("div", "lab-fields");
-    orderFields.append(field("Wielkość zamawianego opakowania", orderSize), field("Jednostka", orderUnit),
-      field("Domyślna liczba zamawianych opakowań", orderCount));
-    order.append(field("Pełna nazwa i specyfikacja zamówieniowa", description), orderFields,
-      createElement("p", "lab-muted", "Dane wspólne dla wszystkich partii produktu. Jeśli nie podasz rozmiaru zakupu, użyjemy zapisanego rozmiaru opakowania z magazynu."));
-    if (!linkedReceipt) fieldGroup.append(order);
-    link?.addEventListener("change", () => { order.hidden = Boolean(link.value); });
     return {
       node: fieldGroup,
-      orderRootId,
-      readOrder() {
-        if (linkedReceipt || link?.value) return {};
-        const result = {};
-        const value = description.value.trim();
-        if (value !== originalOrder[0]) {
-          if (value.length > orderDescriptionLimit) throw new Error("Opis zamówieniowy jest zbyt długi.");
-          result.orderDescription = value;
-        }
-        if (orderSize.value !== originalOrder[1] || orderUnit.value !== originalOrder[2]) {
-          if (!orderSize.value.trim() && !orderUnit.value) result.orderPackaging = null;
-          else result.orderPackaging = { amount: quantity(orderSize.value, orderUnit.value), unit: orderUnit.value };
-        }
-        if (orderCount.value !== originalOrder[3]) {
-          const count = Number(orderCount.value);
-          if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error("Podaj liczbę opakowań od 1 do 10 000.");
-          result.orderPackages = count;
-        }
-        return result;
-      },
       initial(packaging) {
         const value = initial.value.trim() ? quantity(initial.value, packaging.packageUnit) : packaging.packageAmount;
         if (value > packaging.packageAmount) throw new Error("Ilość początkowa przekracza wielkość opakowania.");
@@ -330,6 +288,105 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
         return result;
       },
     };
+  }
+
+  const purchaseLabel = {
+    description: "Pełna nazwa i specyfikacja zamówieniowa",
+    packaging: "Wielkość zamawianego opakowania",
+    packages: "Domyślna liczba zamawianych opakowań",
+  };
+  const variantLabel = ({ product, kind }) => [product.group, product.lotNumber, kind && `(${kind})`, product.producer, product.formula, product.cas].filter(Boolean).join(" · ");
+  const purchaseText = (key, value) => key === "packaging" ? formatQuantity(value.amount, value.unit) : String(value);
+
+  function editOrderData(entries) {
+    const destination = byId("inventoryAction");
+    const editor = createElement("div", "lab-stack");
+    let saving = false;
+    for (const entry of entries) {
+      const row = panel();
+      if (entries.length > 1) row.append(createElement("h4", "lab-section-title", variantLabel(entry) || entry.product.name));
+      const description = createElement("textarea");
+      description.rows = 5;
+      description.maxLength = orderDescriptionLimit;
+      description.value = entry.profile.description ?? "";
+      const size = input(purchaseLabel.packaging);
+      size.inputMode = "decimal";
+      const unit = unitSelect();
+      const count = input(purchaseLabel.packages, entry.profile.packages ?? (entry.conflicts.includes("packages") ? "" : 1), "number");
+      count.min = "1";
+      count.max = "10000";
+      const setPackaging = (packaging) => {
+        size.value = packaging ? purchaseText("packaging", packaging).replace(/\s+[^\s]+$/, "").replace(/\s/g, "") : "";
+        unit.value = packaging?.unit ?? "";
+      };
+      setPackaging(entry.profile.packaging);
+      const fields = createElement("div", "lab-fields");
+      fields.append(field(purchaseLabel.packaging, size), field("Jednostka", unit), field(purchaseLabel.packages, count));
+      row.append(field(purchaseLabel.description, description), fields);
+      if (entry.conflicts.length) {
+        row.append(createElement("p", "lab-notice",
+          "Partie mają różne dane zamówieniowe. Sprawdź, czy dotyczą tego samego wariantu, i wskaż właściwe wartości."));
+        const applyChoice = { description: (value) => { description.value = value; }, packaging: setPackaging, packages: (value) => { count.value = value; } };
+        for (const key of entry.conflicts) {
+          const options = entry.options[key];
+          const choice = select([["", "Wybierz wartość z partii"], ...options.map(({ lots, value }, index) => [
+            String(index), `${lots.map((lot) => lot.lotNumber || lot.group).filter(Boolean).join(", ")} · ${purchaseText(key, value)}`,
+          ])]);
+          choice.addEventListener("change", () => {
+            if (choice.value) applyChoice[key](options[Number(choice.value)].value);
+          });
+          row.append(field(purchaseLabel[key], choice));
+        }
+      }
+      const message = createElement("p", "text-sm text-red-700");
+      const save = async (profile) => {
+        if (saving) return;
+        saving = true;
+        try {
+          await store.saveOrderProfile(entry, profile);
+          navigation.close(true);
+          notify("Zapisano dane do zamówienia.");
+        } finally { saving = false; }
+      };
+      row.append(saveButton("Zapisz dane do zamówienia", async () => {
+        const name = description.value.trim();
+        const packages = Number(count.value);
+        if (!Number.isInteger(packages) || packages < 1 || packages > 10000) throw new Error("Podaj liczbę opakowań od 1 do 10 000.");
+        if (entry.conflicts.includes("description") && !name) throw new Error("Wskaż prawidłowy opis zamówieniowy.");
+        const packaging = size.value.trim() || unit.value ? { amount: quantity(size.value, unit.value), unit: unit.value } : null;
+        if (entry.conflicts.includes("packaging") && !packaging) throw new Error("Wskaż prawidłowe opakowanie.");
+        await save({ description: name, packaging, packages });
+      }, message));
+      if (entry.canSeparate && entry.conflicts.length) row.append(saveButton("Zachowaj osobne warianty", async () => {
+        if (confirm("Pozostawić te pozycje jako osobne warianty zamówieniowe? Dotychczasowe opisy zostaną zachowane.")) {
+          await save({ separate: true });
+        }
+      }, message));
+      row.append(message);
+      editor.append(row);
+    }
+    editor.append(button("Anuluj", () => navigation.close(), "lab-button-cancel"));
+    destination.replaceChildren(editor);
+    navigation.show(destination, "Edytuj dane do zamówienia", { wide: true, busy: () => saving, onDismiss: dismissAction });
+  }
+
+  function orderData(parts) {
+    const entries = [...new Set(parts.map((lot) => orderCatalog.byLot.get(lot.id)).filter(Boolean))];
+    const box = panel();
+    box.classList.add("lab-product-order-data");
+    box.append(createElement("h4", "lab-section-title", "Dane do zamówienia"));
+    for (const entry of entries) {
+      const { description, packaging, packages } = entry.profile;
+      if (entries.length > 1) box.append(createElement("p", "font-semibold", variantLabel(entry) || entry.product.name));
+      box.append(createElement("p", "whitespace-pre-wrap", description || "Brak wspólnego opisu zamówieniowego."));
+      box.append(createElement("p", "lab-muted", [
+        packaging ? formatQuantity(packaging.amount, packaging.unit) : "Rozmiar z rejestru, jeśli dostępny",
+        packages ? `Domyślnie ${packages} op.` : "",
+      ].filter(Boolean).join(" · ")));
+      if (entry.conflicts.length) box.append(createElement("p", "lab-notice", "Sprzeczne dane w partiach. Wymagają rozstrzygnięcia przed zamówieniem."));
+    }
+    box.append(button("Edytuj dane do zamówienia", () => editOrderData(entries)));
+    return box;
   }
 
   function actions(item) {
@@ -469,11 +526,15 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
     loaded: (key) => loaded.has(key),
     ordersReady: () => loaded.has("orders"),
     activeOrdersFor(lot) {
-      const ids = new Set(productLots(productId(lot)).map(productId));
+      const variant = orderCatalog.byLot.get(lot.id);
+      if (!variant) return [];
+      const ids = new Set([variant.product.id, ...variant.lots.map(productId)]);
       return [...ids].flatMap((id) => (orderLinesByProduct.get(id) || []).filter(({ line, order, index }) =>
         orderLineMatches(line, { ...lot, productId: id }) && order.status === "ordered" && !orderLineProgress(order, index).complete));
     },
     orderStatus: (lot) => orderStatus([...(orderLinesByLot.get(lot.id) || []), ...legacyOrderEntries(lot)], lot),
+    orderData, orderItems: () => new Map([...orderCatalog.items].map(([key, entry]) => [key, { ...entry, lots: entry.lots.map(withStock) }])),
+    orderVariant: (lot) => orderCatalog.byLot.get(lot.id),
     catalogId, productLots, catalogProducts: () => [...catalog.products].map(([id, { product }]) => [id, product]),
     ensureHistory: () => subscribe("events"),
     showOpening: (lot, onSaved) => showAction(lot, "opening", onSaved),
@@ -486,6 +547,13 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
       lots = value;
       registryById = new Map(lots.map((item) => [item.id, item]));
       catalog = indexCatalog(lots);
+      orderCatalog = indexOrderCatalog(lots);
+      const selected = [...orderSelections.values()];
+      orderSelections.clear();
+      for (const id of selected) {
+        const variant = orderCatalog.byLot.get(id);
+        if (variant) orderSelections.set(variant.key, id);
+      }
       byProduct = new Map();
       for (const lot of lots) {
         const key = productId(lot);
