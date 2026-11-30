@@ -277,6 +277,100 @@ test("an unavailable registry read does not turn pending terms into cancellation
   await assert.rejects(noPermission.loadPlan(2026),/permission/i);
 });
 
+test("remote deletion refreshes two warmed readers while preserving executions, warnings and copy", async () => {
+  await setMode("active");
+  const reader = engine(op()), db = op(), execution = engine(db), writer = engine(op());
+  const original = (await reader.loadRegistry()).state.equipment.r1;
+  const retained = await writer.createDevice({ ...original, name: "Ważne urządzenie" });
+  const plan = await writer.savePlan(2026, 0, { action: "approve", entries: [
+    entry(9), entry(10), entry(11, retained),
+  ] }, randomUUID());
+  const done = plan.state.approved.entries.find(term => term.month === 9);
+  const saved = await writer.savePlan(2026, plan.revision, {
+    action: "complete", entryId: done.id, doneDate: "2026-09-05", doneNotes: "Zachowany wpis",
+  }, randomUUID());
+  execution.setHeaders([[2026, (await getDoc(doc(db, "equipmentYears", "2026"))).data()]]);
+  const before = await reader.loadPlan(2026, true);
+  assert.equal(before.state.approved.entries.length, 3);
+  assert.equal((await execution.loadExecution())[0].entries.length, 3);
+  await writer.deleteDevice(original);
+  const [annual, activity] = await Promise.all([reader.loadPlan(2026, true), execution.loadExecution(true)]);
+  assert.equal(annual.revision, saved.revision);
+  assert.ok(annual.registryRevision > before.registryRevision);
+  for (const entries of [annual.state.approved.entries, activity[0].entries]) {
+    assert.deepEqual(entries.map(term => term.month).sort((a, b) => a - b), [9, 11]);
+    const history = entries.find(term => term.id === done.id);
+    assert.equal(history.deviceName, original.name);
+    assert.equal(history.doneDate, "2026-09-05");
+    assert.equal(history.doneNotes, "Zachowany wpis");
+  }
+  assert.deepEqual(deadlineWarnings(activity, { year: 2026, month: 12 }).overdue.map(term => term.deviceId), [retained]);
+  const selectedIds = annual.state.approved.entries.filter(term => term.deviceId === retained).map(term => term.id);
+  const command = { action: "copy", sourceYear: 2026, sourceRevision: annual.revision, selectedIds };
+  await assert.rejects(reader.savePlan(2027, 0, { ...command, registryRevision: before.registryRevision }, randomUUID()), /zmieniły/);
+  await assert.rejects(reader.savePlan(2027, 0, { ...command, selectedIds: [done.id], registryRevision: annual.registryRevision }, randomUUID()), /niedostępna/);
+  const copied = await reader.savePlan(2027, 0, { ...command, registryRevision: annual.registryRevision }, randomUUID());
+  assert.deepEqual(copied.state.draft.entries.map(term => term.deviceId), [retained]);
+  assert.equal((await getDoc(doc(db, "equipmentYears", "2026"))).data().revision, saved.revision);
+});
+
+test("registry subscriber follows a remote deletion and rejects an incomplete or offline refresh", { timeout: 12000 }, async () => {
+  await setMode("active");
+  const db = op(), writer = engine(op());
+  const reader = engine(db);
+  const card = (await writer.loadRegistry()).state.equipment.r1;
+  await writer.savePlan(2026, 0, { action: "approve", entries: [entry(11)] }, randomUUID());
+  const original = await reader.loadPlan(2026);
+  let settle;
+  let reject;
+  const removed = new Promise((resolve, failure) => { settle = resolve; reject = failure; });
+  removed.catch(() => {});
+  const displayed = [];
+  let subscribed;
+  const started = new Promise(resolve => { subscribed = resolve; });
+  const stop = reader.watchRegistry(value => {
+    displayed.push(Object.hasOwn(value.state.equipment, card.id));
+    if (displayed.at(-1)) subscribed();
+    else settle(value);
+  }, reject);
+  let offline = false;
+  try {
+    await started;
+    await disableNetwork(db);
+    offline = true;
+    await assert.rejects(reader.loadPlan(2026), /offline|server|internet/i);
+    assert.ok(displayed.every(Boolean));
+    await enableNetwork(db);
+    offline = false;
+    // Use a separate reader without an already refreshed subscription.
+    let incomplete = false;
+    const isolated = equipmentStore({ db: op(), userId: () => operator, canWrite: () => true, firestore: {
+      ...firestore,
+      getDocsFromServer(reference) {
+        if (incomplete && reference.path === "equipmentDevices") {
+          return Promise.resolve({ docs: [], metadata: { fromCache: true, hasPendingWrites: false } });
+        }
+        return firestore.getDocsFromServer(reference);
+      },
+    } });
+    await isolated.loadPlan(2026);
+    await writer.createDevice({ ...card, name: "Dodatkowe urządzenie" });
+    incomplete = true;
+    await assert.rejects(isolated.loadPlan(2026), /zmieniły/);
+    assert.ok(displayed.every(Boolean));
+    incomplete = false;
+    assert.deepEqual((await isolated.loadPlan(2026)).state.approved.entries, original.state.approved.entries);
+    await writer.deleteDevice(card);
+    await removed;
+    assert.equal(displayed.at(-1), false);
+    assert.deepEqual((await reader.loadPlan(2026)).state.approved.entries, []);
+  } finally {
+    stop();
+    if (offline) await enableNetwork(db);
+    await db.terminate();
+  }
+});
+
 test("registry devices are independent from planning, execution, copying and year rollover", async () => {
   await setMode("active");
   const db = op(), api = engine(db);

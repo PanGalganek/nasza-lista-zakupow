@@ -1,11 +1,11 @@
-import { createEquipmentModule as legacyModule } from "./equipment.js?v=43-r1";
-import { annualPlanner } from "../equipment/planner.js?v=43-r1";
-import { executionView } from "../equipment/execution.js?v=43-r1";
-import { registryPanel } from "../equipment/registry-ui.js?v=43-r1";
-import { equipmentStore } from "../equipment/firestore-store.js?v=43-r1";
-import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=43-r1";
-import { monthlyNames } from "../equipment/plan-model.js?v=43-r1";
-import { byId } from "./ui.js?v=43-r1";
+import { createEquipmentModule as legacyModule } from "./equipment.js?v=43-r2";
+import { annualPlanner } from "../equipment/planner.js?v=43-r2";
+import { executionView } from "../equipment/execution.js?v=43-r2";
+import { registryPanel } from "../equipment/registry-ui.js?v=43-r2";
+import { equipmentStore } from "../equipment/firestore-store.js?v=43-r2";
+import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=43-r2";
+import { monthlyNames } from "../equipment/plan-model.js?v=43-r2";
+import { byId } from "./ui.js?v=43-r2";
 
 export function createEquipmentV38(dependencies) {
   const { db, firestore, registerSnapshot, reportListenerError, userId } = dependencies;
@@ -56,7 +56,7 @@ export function createEquipmentV38(dependencies) {
     const chosen = panel();
     if (chosen === "registry") registry.show(latestRegistry.state);
     if (chosen === "schedule") {
-      plan.show(latestRegistry.state.equipment);
+      plan.show(latestRegistry.state.equipment, latestRegistry.revision);
       plan.refresh();
     }
     if (chosen === "execution") {
