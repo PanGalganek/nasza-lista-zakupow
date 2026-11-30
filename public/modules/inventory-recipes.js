@@ -1,9 +1,9 @@
-import { formatLocalDate, parseLocalDate } from "../utils.js?v=46";
-import { createElement, iconButton, notify } from "./ui.js?v=46";
-import { compatibleUnits, flaskVolumes, formatQuantity, matchesInventorySearch, quantity, scaledQuantity, validLots } from "./inventory-quantity.js?v=46";
-import { readableLotNames, standardKind } from "./inventory-items.js?v=46";
-import { productId } from "./inventory-store.js?v=46";
-import { button, details, field, input, panel, saveButton, select, showStock, unitSelect } from "./inventory-ui.js?v=46";
+import { formatLocalDate, parseLocalDate } from "../utils.js?v=47";
+import { createElement, iconButton, notify } from "./ui.js?v=47";
+import { compatibleUnits, flaskVolumes, formatQuantity, matchesInventorySearch, quantity, scaledQuantity, validLots } from "./inventory-quantity.js?v=47";
+import { readableLotNames, standardKind } from "./inventory-items.js?v=47";
+import { productId } from "./inventory-store.js?v=47";
+import { button, details, field, input, panel, saveButton, select, showStock, unitSelect } from "./inventory-ui.js?v=47";
 
 const say = (target, value) => target.append(createElement("p", "text-sm", value));
 const methodOptions = (inventory) => inventory.rows("methods").map((method) => [method.id, method.name]);
