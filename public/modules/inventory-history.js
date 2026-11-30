@@ -1,10 +1,10 @@
-import { chemicalRegistryNumbers, formatLocalDate, formatPolishDate } from "../utils.js?v=44";
-import { icon } from "./icons.js?v=44";
-import { createElement } from "./ui.js?v=44";
-import { formatQuantity, matchesInventorySearch, units, validLots } from "./inventory-quantity.js?v=44";
-import { productId } from "./inventory-store.js?v=44";
-import { batchLabel, details, field, input, panel, saveButton, select, showStock } from "./inventory-ui.js?v=44";
-import { lotDescription } from "./inventory-items.js?v=44";
+import { chemicalRegistryNumbers, formatLocalDate, formatPolishDate } from "../utils.js?v=45";
+import { icon } from "./icons.js?v=45";
+import { createElement } from "./ui.js?v=45";
+import { formatQuantity, matchesInventorySearch, units, validLots } from "./inventory-quantity.js?v=45";
+import { productId } from "./inventory-store.js?v=45";
+import { batchLabel, details, field, input, panel, saveButton, select, showStock } from "./inventory-ui.js?v=45";
+import { lotDescription } from "./inventory-items.js?v=45";
 
 const operationNames = {
   receipt: "Przychód", opening: "Ustalenie stanu", opening_correction: "Korekta ilości początkowej", withdrawal: "Rozchód", preparation: "Przygotowanie",

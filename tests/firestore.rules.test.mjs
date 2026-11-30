@@ -10,7 +10,9 @@ import {
   collection,
   deleteDoc,
   deleteField,
+  disableNetwork,
   doc,
+  enableNetwork,
   getDoc,
   getDocFromServer,
   getDocs,
@@ -18,6 +20,7 @@ import {
   updateDoc,
   runTransaction,
   serverTimestamp,
+  writeBatch,
 } from "firebase/firestore";
 import { createInventoryStore } from "../public/modules/inventory-store.js";
 import { indexOrderCatalog } from "../public/modules/inventory-items.js";
@@ -25,7 +28,10 @@ import { orderDefaults } from "../public/modules/inventory-orders.js";
 import { createOrderDocx } from "../public/modules/inventory-docx.js";
 import { quantity } from "../public/modules/inventory-quantity.js";
 import { createWaterStore } from "../public/modules/water-store.js";
-import { waterAnnualId, waterCompleted, waterPlan } from "../public/modules/water-plan.js";
+import {
+  waterAnnualId, waterCompleted, waterControlCompleted, waterPlan, waterProgramControls, waterProgramId, waterProgramSequence,
+  waterProgramTargetLimit,
+} from "../public/modules/water-plan.js";
 import { randomUUID } from "node:crypto";
 
 const projectId = "demo-nasza-lista-zakupow";
@@ -819,4 +825,236 @@ test("annual corrections and identity survive a v31 client deleting the legacy s
   await store.save(unlinked, finishWater("2026-01-09"));
   await assertFails(updateDoc(waterDoc(database, unlinked), { legacyTaskId: legacy.id, revision: 2 }));
   await assert.rejects(store.save({ ...manual, year: 2027 }, finishWater("2027-01-02")), /Źródłowe zadanie Wody/);
+});
+
+const programDb = () => testEnvironment.authenticatedContext(allowedUid).firestore();
+const programStore = (db, online = () => true) => createWaterStore(db, waterFirestore, online);
+const programDoc = (db, id) => doc(db, "harmonogram", id);
+const attemptControl = () => ({ operationId: randomUUID() });
+const programDefinition = (fields) => ({ method: "chlorki", monitoring: "Porownania", title: "Kontrola między seriami", mode: "once", target: 1, ...fields });
+const programSelection = (id, revision = 1, year = 2026) => ({ id, year, revision });
+const executeWater = (date) => ({ kind: "add", id: randomUUID(), date });
+const programRecords = async (db) => (await getDocs(collection(db, "harmonogram"))).docs.map((row) => ({ ...row.data(), id: row.id }));
+
+test("each of the seventeen methods can receive controls with unique IDs isolated by year", async () => {
+  const db = programDb(), store = programStore(db), plan = waterPlan(2026);
+  const ids = [];
+  for (const { key } of plan.methods) ids.push(await store.createControl(2026, programDefinition({ method: key }), attemptControl()));
+  assert.deepEqual(ids, plan.methods.map((_, index) => waterProgramId(index + 1)));
+  const next = attemptControl();
+  const nextYear = await store.createControl(2027, programDefinition(), next);
+  assert.equal(await store.createControl(2027, programDefinition(), next), nextYear);
+  await store.createControl(2028, programDefinition({ method: "amon" }), attemptControl());
+  const records = await programRecords(db);
+  assert.deepEqual(waterProgramControls(2026, records).map(({ method }) => method), plan.methods.map(({ key }) => key));
+  assert.deepEqual([2026, 2027, 2028].map((year) => waterPlan(year).controls.length + waterProgramControls(year, records).length), [118, 102, 102]);
+  assert.equal((await getDoc(programDoc(db, waterProgramSequence))).data().sequence, 19);
+});
+
+test("a single annual control moves the same programme counter from 18/101 to 19/102 and back", async () => {
+  const db = programDb(), store = programStore(db), source = waterPlan(2026).controls;
+  for (const { key } of source.filter(({ key }) => !key.startsWith("siar-g")).slice(0, 18)) {
+    await store.save(waterSelection(key), finishWater("2026-06-14"));
+  }
+  async function progress() {
+    const records = await programRecords(db);
+    const extra = waterProgramControls(2026, records);
+    const states = new Map(records.map((row) => [row.id, row]));
+    const controls = [...source, ...extra];
+    return [controls.filter((control) => waterControlCompleted(control,
+      states.get(control.mode ? control.key : waterAnnualId(2026, "plan", control.key)))).length, controls.length];
+  }
+  assert.deepEqual(await progress(), [18, 101]);
+  const id = await store.createControl(2026, programDefinition(), attemptControl());
+  assert.deepEqual(await progress(), [18, 102]);
+  await store.changeControl(programSelection(id), { kind: "finish", date: "2026-05-11", note: "Sprawdzono" });
+  assert.deepEqual(await progress(), [19, 102]);
+  await store.changeControl(programSelection(id, 2), { kind: "finish", date: "2026-05-12", note: "Korekta" });
+  assert.equal((await getDoc(programDoc(db, id))).data().doneDate, "2026-05-12");
+  await store.changeControl(programSelection(id, 3), { kind: "finish", date: null });
+  assert.deepEqual(await progress(), [18, 102]);
+  await store.changeControl(programSelection(id, 4), { kind: "delete" });
+  assert.deepEqual(await progress(), [18, 101]);
+  assert.equal((await getDoc(programDoc(db, id))).exists(), false);
+});
+
+test("simultaneous allocations by two operators never reuse a number or create a second copy on retry", async () => {
+  const db = programDb(), second = programDb(), a = programStore(db), b = programStore(second);
+  const tokens = [attemptControl(), attemptControl()];
+  const stores = [a, b];
+  const definitions = [programDefinition(), programDefinition({ title: "Kontrola na drugim kliencie" })];
+  const competing = await Promise.allSettled(stores.map((store, index) => store.createControl(2026, definitions[index], tokens[index])));
+  assert.ok(competing.some(({ status }) => status === "fulfilled"));
+  const ids = [];
+  for (const [index, outcome] of competing.entries()) {
+    const id = await stores[index].createControl(2026, definitions[index], tokens[index]);
+    if (outcome.status === "fulfilled") assert.equal(id, outcome.value);
+    ids.push(id);
+    await assert.rejects(stores[index].createControl(2026, { ...definitions[index], title: "Zmieniony szkic" }, tokens[index]), /zmieniła się/);
+  }
+  assert.deepEqual(ids.sort(), [waterProgramId(1), waterProgramId(2)]);
+  assert.equal((await getDocFromServer(programDoc(db, waterProgramSequence))).data().sequence, 2);
+});
+
+test("multi-run controls support counts 3, 6, 10, 20, 50 and the technical limit without carrying results across years", async () => {
+  const db = programDb(), store = programStore(db);
+  for (const count of [3, 6, 10, 20, 50, waterProgramTargetLimit]) {
+    const id = await store.createControl(2028, programDefinition({ mode: "repeat", target: count }), attemptControl());
+    const target = programDoc(db, id);
+    let revision = 1;
+    for (let n = 0; n < count; n++) await store.changeControl(programSelection(id, revision++, 2028), executeWater("2028-02-29"));
+    const complete = (await getDoc(target)).data();
+    assert.equal(Object.keys(complete.measurements).length, count);
+    assert.ok(Buffer.byteLength(JSON.stringify(complete)) < 8192);
+    assert.equal(waterControlCompleted(complete, complete), true);
+    await assert.rejects(store.changeControl(programSelection(id, revision, 2028), executeWater("2028-02-29")), /wymagany cel/);
+    if (count === 3) {
+      await assert.rejects(store.changeControl(programSelection(id, revision, 2028), {
+        kind: "definition", title: complete.title, mode: "repeat", target: 2,
+      }), /przed zmniejszeniem/);
+      await assert.rejects(store.changeControl(programSelection(id, revision, 2028), {
+        kind: "definition", title: complete.title, mode: "once", target: 1,
+      }), /przed zmianą sposobu/);
+      await store.changeControl(programSelection(id, revision++, 2028), {
+        kind: "definition", title: "Korekta nazwy", mode: "repeat", target: 4,
+      });
+      const increased = (await getDoc(target)).data();
+      assert.equal(waterControlCompleted(increased, increased), false);
+      assert.deepEqual(increased.measurements, complete.measurements);
+      await store.changeControl(programSelection(id, revision++, 2028), executeWater("2028-03-01"));
+      const measurementId = Object.keys(complete.measurements)[0];
+      await store.changeControl(programSelection(id, revision++, 2028), {
+        kind: "edit", id: measurementId, expectedDate: "2028-02-29", date: "2028-02-28",
+      });
+      await store.changeControl(programSelection(id, revision++, 2028), {
+        kind: "remove", id: measurementId, expectedDate: "2028-02-28",
+      });
+      const corrected = (await getDoc(target)).data();
+      assert.equal(waterControlCompleted(corrected, corrected), false);
+      assert.equal(corrected.measurements[measurementId], undefined);
+    }
+    await store.changeControl(programSelection(id, revision, 2028), { kind: "delete" });
+    assert.equal((await getDoc(target)).exists(), false);
+  }
+  assert.deepEqual(waterProgramControls(2027, await programRecords(db)), []);
+});
+
+test("rules bind creation to the advancing sequence, protect old IDs and validate types, count and dates", async () => {
+  const db = programDb(), store = programStore(db);
+  const token = attemptControl();
+  const id = await store.createControl(2026, programDefinition({ mode: "repeat", target: 3 }), token);
+  const target = programDoc(db, id), sequence = programDoc(db, waterProgramSequence);
+  const saved = (await getDoc(target)).data();
+  const nextId = programDoc(db, waterProgramId(2));
+  const validNext = { ...saved, serial: 2, creationId: randomUUID() };
+  await assertFails(setDoc(nextId, validNext));
+  await assertFails(updateDoc(sequence, { sequence: 2 }));
+  await assertFails(updateDoc(sequence, { sequence: 0 }));
+  await assertFails(deleteDoc(sequence));
+  await assertFails(setDoc(target, { name: "Poprzedni klient", category: "Probkobranie", lab: "woda", timestamp: 1, doneDate: null }));
+  for (const fields of [{ method: "unknown" }, { year: "2025" }, { year: "2026", monitoring: "Manual" }, { target: 101 },
+    { title: " \n " }, { title: "x".repeat(201) }, { creationId: "old" }, { serial: 1 }, { revision: 2 },
+    { measurements: { [randomUUID()]: "2026-01-01" } }, { doneDate: "2026-01-01" }, { actualResult: 1 }]) {
+    const batch = writeBatch(db);
+    batch.update(sequence, { sequence: 2 });
+    batch.set(nextId, { ...validNext, ...fields });
+    await assertFails(batch.commit());
+  }
+  assert.equal((await getDoc(sequence)).data().sequence, 1);
+  assert.equal((await getDoc(nextId)).exists(), false);
+  const a = randomUUID(), b = randomUUID();
+  for (const fields of [{ method: "amon" }, { year: "2027" }, { creationId: randomUUID() }, { target: 0 },
+    { measurements: { [a]: "2026-02-29" } }, { measurements: { [a]: "2027-01-01" } },
+    { measurements: { [a]: 20260604 } }, { measurements: { [a + "_" + b]: "2026-06-04" } },
+    { measurements: { [a]: "2026-06-04", [b]: "2026-06-05" } }, { doneDate: "2026-06-04" }]) {
+    await assertFails(updateDoc(target, { revision: 2, ...fields }));
+  }
+  const anonymous = testEnvironment.unauthenticatedContext().firestore();
+  await assertFails(getDoc(programDoc(anonymous, id)));
+  await assertFails(updateDoc(programDoc(anonymous, id), { revision: 2, title: "Zmiana" }));
+  await store.changeControl(programSelection(id), { kind: "delete" });
+  await assertFails(setDoc(target, saved));
+  await assert.rejects(store.createControl(2026, programDefinition({ mode: "repeat", target: 3 }), token), /zmieniła się/);
+  await assert.rejects(store.changeControl(programSelection(id), executeWater("2026-06-04")), /zmieniła się/);
+  assert.equal(await store.createControl(2026, programDefinition(), attemptControl()), waterProgramId(2));
+  assert.equal((await getDoc(target)).exists(), false);
+});
+
+test("two clients cannot overwrite a completion or repeat a command after it was undone", async () => {
+  const db = programDb(), secondDb = programDb(), a = programStore(db), b = programStore(secondDb);
+  const id = await a.createControl(2026, programDefinition({ mode: "repeat", target: 3 }), attemptControl());
+  const target = programDoc(secondDb, id);
+  const one = executeWater("2026-08-04"), two = executeWater("2026-08-05");
+  const operations = await Promise.allSettled([a.changeControl(programSelection(id), one), b.changeControl(programSelection(id), two)]);
+  assert.equal(operations.filter(({ status }) => status === "fulfilled").length, 1);
+  const accepted = operations[0].status === "fulfilled" ? one : two;
+  const other = accepted === one ? two : one;
+  await b.changeControl(programSelection(id), accepted);
+  assert.deepEqual((await getDocFromServer(target)).data().measurements, { [accepted.id]: accepted.date });
+  await b.changeControl(programSelection(id, 2), other);
+  await a.changeControl(programSelection(id, 3), { kind: "remove", id: accepted.id, expectedDate: accepted.date });
+  await assert.rejects(b.changeControl(programSelection(id), accepted), /zmieniła się/);
+  assert.deepEqual((await getDocFromServer(target)).data().measurements, { [other.id]: other.date });
+
+  const competing = await Promise.allSettled([
+    a.changeControl(programSelection(id, 4), { kind: "delete" }),
+    b.changeControl(programSelection(id, 4), { kind: "definition", title: "Zmieniono", mode: "repeat", target: 10 }),
+  ]);
+  assert.equal(competing.filter(({ status }) => status === "fulfilled").length, 1);
+  if (competing[1].status === "fulfilled") {
+    assert.deepEqual((await getDocFromServer(target)).data().measurements, { [other.id]: other.date });
+    await a.changeControl(programSelection(id, 5), { kind: "delete" });
+  }
+  assert.equal((await getDocFromServer(target)).exists(), false);
+});
+
+test("an interrupted water write leaves the allocation and executions intact and succeeds with the same attempt after reconnect", async () => {
+  const db = programDb(), second = programDb(), a = programStore(db);
+  let checks = 0;
+  const interrupted = programStore(db, () => ++checks === 1);
+  const attempt = attemptControl();
+  await assert.rejects(interrupted.createControl(2026, programDefinition(), attempt), /Brak połączenia/);
+  assert.equal((await getDocFromServer(programDoc(second, waterProgramSequence))).exists(), false);
+  const id = await a.createControl(2026, programDefinition(), attempt);
+  const target = programDoc(second, id);
+  checks = 0;
+  await assert.rejects(interrupted.changeControl(programSelection(id), { kind: "finish", date: "2026-05-04" }), /Brak połączenia/);
+  await disableNetwork(db);
+  try {
+    await assert.rejects(programStore(db, () => false).changeControl(programSelection(id), { kind: "finish", date: "2026-05-04" }), /Brak połączenia/);
+    assert.equal((await getDocFromServer(target)).data().doneDate, null);
+  } finally {
+    await enableNetwork(db);
+  }
+  await a.changeControl(programSelection(id), { kind: "finish", date: "2026-05-04" });
+  assert.equal((await getDocFromServer(target)).data().doneDate, "2026-05-04");
+});
+
+test("emergency rules keep existing controls readable and executable while suspending management", async () => {
+  const source = await readFile(new URL("../firestore.rules", import.meta.url), "utf8");
+  const emergencyRules = source.replace("return true; // water-program-emergency-switch", "return false; // water-program-emergency-switch");
+  assert.notEqual(source, emergencyRules);
+  const db = programDb(), store = programStore(db);
+  const id = await store.createControl(2026, programDefinition(), attemptControl());
+  const control = (await getDoc(programDoc(db, id))).data();
+  const emergency = await initializeTestEnvironment({ projectId: "demo-elab-water-v45-fallback", firestore: { rules: emergencyRules } });
+  try {
+    await emergency.clearFirestore();
+    await emergency.withSecurityRulesDisabled(async (context) => {
+      const target = context.firestore();
+      await setDoc(doc(target, "app_users", allowedUid), { active: true, role: "operator" });
+      await setDoc(programDoc(target, id), control);
+      await setDoc(programDoc(target, waterProgramSequence), { sequence: 1 });
+    });
+    const target = emergency.authenticatedContext(allowedUid).firestore(), fallback = programStore(target);
+    assert.equal(waterProgramControls(2026, await programRecords(target)).length, 1);
+    await assertFails(fallback.createControl(2026, programDefinition(), attemptControl()));
+    await assertFails(fallback.changeControl(programSelection(id), { kind: "definition", title: "Nie zapisuj", mode: "once", target: 1 }));
+    await assertFails(fallback.changeControl(programSelection(id), { kind: "delete" }));
+    await fallback.changeControl(programSelection(id), { kind: "finish", date: "2026-03-05" });
+    assert.equal((await getDoc(programDoc(target, id))).data().doneDate, "2026-03-05");
+    await fallback.save(waterSelection("barwa-spo"), finishWater("2026-03-05"));
+  } finally {
+    await emergency.cleanup();
+  }
 });

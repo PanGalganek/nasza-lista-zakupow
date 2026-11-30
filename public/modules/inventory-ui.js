@@ -1,9 +1,9 @@
-import { formatLocalDate, formatPolishDate } from "../utils.js?v=44";
-import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=44";
-import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=44";
-import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=44";
-import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=44";
-import { icon } from "./icons.js?v=44";
+import { formatLocalDate, formatPolishDate } from "../utils.js?v=45";
+import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=45";
+import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=45";
+import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=45";
+import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=45";
+import { icon } from "./icons.js?v=45";
 
 const textValue = (value) => typeof value === "string";
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;

@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=44";
-import { copyDialog } from "./plan-copy.js?v=44";
-import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=44";
+import { activityLabel, searchText } from "./model.js?v=45";
+import { copyDialog } from "./plan-copy.js?v=45";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=45";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });

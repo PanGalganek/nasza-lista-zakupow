@@ -1,9 +1,19 @@
-import { parseLocalDate } from "../utils.js?v=44";
+import { parseLocalDate } from "../utils.js?v=45";
 
 export const waterCategory = "WodaRoczna";
 export const firstWaterYear = 2026;
 export const waterMeasurementTarget = 6;
 export const waterUsesMeasurements = (key) => key === "siar-g-dol" || key === "siar-g-gor";
+export const waterProgramTargetLimit = 100;
+export const waterMonitoringTypes = {
+  Archiwalna: "Próbki archiwalne",
+  Slepa: "Próbki ślepe nieznane dla analityka",
+  Porownania: "Porównania wewnątrzlaboratoryjne",
+  Granice: "Granice oznaczalności i zakresu",
+  Probkobranie: "Próbkobranie",
+};
+export const waterProgramSequence = "woda_roczna_program_v45_sequence";
+export const waterProgramId = (serial) => "woda_roczna_program_v45_" + serial;
 export const waterMatrices = { spo: "Woda do spożycia", pod: "Woda podziemna", pow: "Woda powierzchniowa", sc: "Ścieki" };
 const matrixGroups = { spo: "spo", pod: "pod", stud: "pod", pow: "pow", sc: "sc", przem: "sc" };
 
@@ -67,3 +77,16 @@ export function waterAnnualId(year, origin, key) {
 }
 
 export const waterCompleted = (key, row) => Boolean(row?.doneDate || (waterUsesMeasurements(key) && Object.keys(row?.measurements || {}).length === waterMeasurementTarget));
+
+export function waterProgramControls(year, records) {
+  return records.filter((record) => record.origin === "program" && record.year === String(year) && record.id === waterProgramId(record.serial))
+    .sort((a, b) => a.serial - b.serial)
+    .map(({ id, method, monitoring, title, mode, target }) => ({ key: id, method, category: monitoring, title, mode, target }));
+}
+
+export function waterControlCompleted(control, state) {
+  if (control.mode === "repeat") return Object.keys(state?.measurements ?? {}).length === control.target;
+  return waterCompleted(control.key, state);
+}
+
+export const waterProgramExecutions = ({ doneDate, measurements }) => doneDate ? 1 : Object.keys(measurements ?? {}).length;

@@ -1,7 +1,7 @@
-import { taskCategories } from "./constants.js?v=44";
-import { byId, createElement, iconButton, notify } from "./ui.js?v=44";
-import { formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=44";
-import { createWaterMonitoring } from "./water-monitoring.js?v=44";
+import { taskCategories } from "./constants.js?v=45";
+import { byId, createElement, iconButton, notify } from "./ui.js?v=45";
+import { formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=45";
+import { createWaterMonitoring } from "./water-monitoring.js?v=45";
 
 export function createScheduleModule({ db, firestore, registerSnapshot, reportListenerError, navigation }) {
   const water = createWaterMonitoring({ db, firestore, navigation });
@@ -37,8 +37,9 @@ export function createScheduleModule({ db, firestore, registerSnapshot, reportLi
       query(collection(db, "harmonogram"), orderBy("timestamp", "asc")),
       { includeMetadataChanges: true },
       (snapshot) => {
-        water.update(snapshot.docs.filter((entry) => !entry.metadata.hasPendingWrites)
-          .map((entry) => ({ ...entry.data(), id: entry.id })));
+        if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+          water.update(snapshot.docs.map((entry) => ({ ...entry.data(), id: entry.id })));
+        }
         if (!firstSnapshot && snapshot.docChanges().length === 0) return;
         firstSnapshot = false;
         const stats = {};
