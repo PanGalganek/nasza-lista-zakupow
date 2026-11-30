@@ -384,6 +384,99 @@ service cloud.firestore {
         : (data.legacyTaskId == '' || waterSource(data.legacyTaskId, null, null));
     }
 
+    function waterProgramPath(id) {
+      return id.matches('^woda_roczna_program_v45_.*$');
+    }
+
+    function waterProgramId(serial) {
+      return 'woda_roczna_program_v45_' + string(serial);
+    }
+
+    function waterProgramSequencePath() {
+      return /databases/$(database)/documents/harmonogram/woda_roczna_program_v45_sequence;
+    }
+
+    function waterProgramManagementEnabled() {
+      return true; // water-program-emergency-switch
+    }
+
+    function waterProgramSerial(serial) {
+      return serial is int && serial >= 1 && serial <= 9007199254740991;
+    }
+
+    function waterProgramUuid() {
+      return '[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+    }
+
+    function waterProgramMeasurementList(joined, count, width, pattern) {
+      return joined.size() == (width + 1) * count - 1
+        && joined.matches('^' + pattern + '(_' + pattern + '){0,99}$');
+    }
+
+    function validWaterProgramExecutions(data) {
+      let entries = data.measurements;
+      return entries is map && (data.mode == 'once'
+        ? data.target == 1 && entries.size() == 0
+          && (data.doneDate == null ? data.note == '' : validWaterDate(data.doneDate, data.year))
+        : data.mode == 'repeat' && data.target >= 2 && data.target <= 100
+          && data.doneDate == null && data.note == '' && entries.size() <= data.target
+          && (entries.size() == 0 || (waterProgramMeasurementList(entries.keys().join('_'), entries.size(), 36, waterProgramUuid())
+            && waterProgramMeasurementList(entries.values().join('_'), entries.size(), 10, waterDatePattern(data.year)))));
+    }
+
+    function validWaterProgramControl(id, data) {
+      return data.keys().hasOnly(['lab', 'category', 'origin', 'year', 'serial', 'creationId', 'timestamp', 'revision',
+          'method', 'monitoring', 'title', 'mode', 'target', 'doneDate', 'note', 'measurements'])
+        && data.lab == 'woda' && data.category == 'WodaRoczna' && data.origin == 'program'
+        && waterProgramSerial(data.serial) && id == waterProgramId(data.serial)
+        && data.creationId is string && data.creationId.matches('^' + waterProgramUuid() + '$')
+        && data.timestamp is int && data.revision is int && data.revision >= 1 && data.revision <= 9007199254740991
+        && data.year is string && data.year.matches('^[0-9]{4}$') && int(data.year) >= 2026
+        && data.method in ['barwa', 'chlor', 'chlorki', 'glin', 'indeks', 'magnez', 'mangan', 'amon', 'azotyny',
+          'azotany', 'ph', 'przewod', 'siar-g', 'siar-t', 'twardosc', 'wapn', 'zelazo']
+        && data.monitoring in ['Archiwalna', 'Slepa', 'Porownania', 'Granice', 'Probkobranie']
+        && data.title is string && data.title.size() <= 200 && data.title.matches('(?s).*[^[:space:]].*')
+        && data.note is string && data.note.size() <= 300 && data.target is int
+        && validWaterProgramExecutions(data);
+    }
+
+    function waterProgramAllocates(serial) {
+      let clock = waterProgramSequencePath();
+      return getAfter(clock).data.sequence == serial
+        && serial == (exists(clock) ? get(clock).data.sequence : 0) + 1;
+    }
+
+    function advancesWaterProgramSequence(data, previous) {
+      let id = waterProgramId(data.sequence);
+      let control = /databases/$(database)/documents/harmonogram/$(id);
+      return data.keys().hasOnly(['sequence']) && waterProgramSerial(data.sequence)
+        && data.sequence == previous + 1 && !exists(control)
+        && getAfter(control).data.origin == 'program';
+    }
+
+    function createsWaterProgram(id, data) {
+      return waterProgramManagementEnabled() && (id == 'woda_roczna_program_v45_sequence'
+        ? advancesWaterProgramSequence(data, 0)
+        : validWaterProgramControl(id, data) && data.revision == 1 && data.doneDate == null
+          && data.measurements.size() == 0 && waterProgramAllocates(data.serial));
+    }
+
+    function updatesWaterProgramControl(id, before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return before.origin == 'program' && validWaterProgramControl(id, after) && after.revision == before.revision + 1
+        && ((waterProgramManagementEnabled() && changed.hasOnly(['revision', 'title', 'mode', 'target'])
+            && (after.mode == before.mode || (before.doneDate == null && before.measurements.size() == 0)))
+          || (before.mode == 'once' && changed.hasOnly(['revision', 'doneDate', 'note']))
+          || (before.mode == 'repeat' && changed.hasOnly(['revision', 'measurements'])
+            && after.measurements.diff(before.measurements).affectedKeys().size() == 1));
+    }
+
+    function updatesWaterProgram(id, before, after) {
+      return id == 'woda_roczna_program_v45_sequence'
+        ? waterProgramManagementEnabled() && advancesWaterProgramSequence(after, before.sequence)
+        : updatesWaterProgramControl(id, before, after);
+    }
+
     function validEquipment(data) {
       return data.keys().hasAll(['name', 'month', 'doneDate', 'timestamp'])
         && data.keys().hasOnly(['name', 'month', 'type', 'doneDate', 'timestamp'])
@@ -502,12 +595,16 @@ service cloud.firestore {
 
     match /harmonogram/{documentId} {
       allow read: if activeUser();
-      allow delete: if activeUser() && !annualWaterPath(documentId)
-        && resource.data.get('category', '') != 'WodaRoczna';
-      allow create: if activeUser() && (annualWaterPath(documentId)
+      allow delete: if activeUser() && (waterProgramPath(documentId)
+        ? waterProgramManagementEnabled() && resource.data.get('origin', '') == 'program'
+          && documentId == waterProgramId(resource.data.serial)
+        : !annualWaterPath(documentId) && resource.data.get('category', '') != 'WodaRoczna');
+      allow create: if activeUser() && (waterProgramPath(documentId)
+        ? createsWaterProgram(documentId, request.resource.data) : annualWaterPath(documentId)
         ? validAnnualWater(documentId, request.resource.data) && request.resource.data.revision == 1
           && validInitialWaterSource(request.resource.data) : validTask(request.resource.data));
-      allow update: if activeUser() && (annualWaterPath(documentId)
+      allow update: if activeUser() && (waterProgramPath(documentId)
+        ? updatesWaterProgram(documentId, resource.data, request.resource.data) : annualWaterPath(documentId)
         ? resource.data.category == 'WodaRoczna'
           && request.resource.data.revision == resource.data.revision + 1
           && request.resource.data.timestamp == resource.data.timestamp

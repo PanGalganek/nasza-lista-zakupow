@@ -1,6 +1,6 @@
-import { icon } from "../modules/icons.js?v=44";
-import { activityLabel, searchText } from "./model.js?v=44";
-import { editDevice, needsDetails } from "./registry-model.js?v=44";
+import { icon } from "../modules/icons.js?v=45";
+import { activityLabel, searchText } from "./model.js?v=45";
+import { editDevice, needsDetails } from "./registry-model.js?v=45";
 
 const get = id => document.getElementById(id);
 const sort = new Intl.Collator("pl", { numeric: true });

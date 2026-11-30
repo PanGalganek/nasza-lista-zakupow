@@ -9,8 +9,8 @@
     <link rel="manifest" href="./manifest.json">
     <link rel="icon" href="./favicon-v18.png" type="image/png" sizes="32x32">
     <link rel="apple-touch-icon" href="./apple-touch-icon-v18.png" sizes="180x180">
-    <link rel="stylesheet" href="./styles.css?v=44">
-    <script type="module" src="./app.js?v=44"></script>
+    <link rel="stylesheet" href="./styles.css?v=45">
+    <script type="module" src="./app.js?v=45"></script>
 </head>
 <body>
   <a class="lab-skip" href="#mainContent">Przejdź do treści</a>
@@ -98,7 +98,8 @@
           <progress id="waterProgress" class="lab-water-progress" aria-label="Realizacja całego planu" max="100" value="0"></progress>
         </div>
       </div>
-      <label class="lab-field"><span>Szukaj oznaczenia</span><input type="search" id="waterSearch" maxlength="100" autocomplete="off" placeholder="Np. przewodność"></label>
+      <div class="lab-actions"><button id="addWaterControl" type="button" class="lab-button lab-button-primary" disabled>Dodaj kontrolę</button></div>
+      <label class="lab-field"><span>Szukaj oznaczenia lub kontroli</span><input type="search" id="waterSearch" maxlength="200" autocomplete="off" placeholder="Np. przewodność"></label>
       <div class="lab-position-picker">
         <label class="lab-field"><span>Oznaczenie</span><select id="waterPosition" aria-controls="waterMethods"></select></label>
         <button id="clearWaterPosition" type="button" class="lab-button" disabled>Wyczyść wybór</button>
