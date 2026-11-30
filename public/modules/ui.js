@@ -1,4 +1,4 @@
-import { icon } from "./icons.js?v=43-r2";
+import { icon } from "./icons.js?v=44";
 
 export const byId = (id) => document.getElementById(id);
 const messageTimers = new WeakMap();
@@ -29,10 +29,10 @@ export function createInput(className, placeholder, value = "", type = "text") {
   return input;
 }
 
-export function setPositionOptions(select, positions, selected, placeholder) {
+export function setPositionOptions(select, positions, selected, placeholder, outsideFilterPrefix = "Poza filtrem · ") {
   const options = [{ value: "", label: placeholder }, ...positions];
   if (selected && !positions.some(({ value }) => value === selected.value)) {
-    options.splice(1, 0, { ...selected, label: "Poza filtrem · " + selected.label, disabled: true });
+    options.splice(1, 0, { ...selected, label: outsideFilterPrefix + selected.label, disabled: true });
   }
   const current = [...select.options];
   if (current.length !== options.length || options.some(({ value, label, disabled }, index) =>

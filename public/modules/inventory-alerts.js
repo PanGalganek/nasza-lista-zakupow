@@ -1,9 +1,9 @@
-import { calculateCalendarDays, formatPolishDate, groupChemicalItems, parseLocalDate } from "../utils.js?v=43-r2";
-import { createButton, createElement } from "./ui.js?v=43-r2";
-import { stockLevel } from "./inventory-quantity.js?v=43-r2";
-import { productId } from "./inventory-store.js?v=43-r2";
-import { indexCatalog, standardKind } from "./inventory-items.js?v=43-r2";
-import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=43-r2";
+import { calculateCalendarDays, formatPolishDate, groupChemicalItems, parseLocalDate } from "../utils.js?v=44";
+import { createButton, createElement } from "./ui.js?v=44";
+import { stockLevel } from "./inventory-quantity.js?v=44";
+import { productId } from "./inventory-store.js?v=44";
+import { indexCatalog, standardKind } from "./inventory-items.js?v=44";
+import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=44";
 
 const categories = [
   ["expired", "Przekroczony termin ważności"],

@@ -1,8 +1,8 @@
-import { decodeActivities, encodeActivities } from "./activity-codec.js?v=43-r2";
-import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=43-r2";
-import { copyDraft } from "./copy-model.js?v=43-r2";
-import { executionEvent } from "./execution-model.js?v=43-r2";
-import { RegistryError } from "./registry-model.js?v=43-r2";
+import { decodeActivities, encodeActivities } from "./activity-codec.js?v=44";
+import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=44";
+import { copyDraft } from "./copy-model.js?v=44";
+import { executionEvent } from "./execution-model.js?v=44";
+import { RegistryError } from "./registry-model.js?v=44";
 
 const blank = { revision: 0, published: "", draft: "" };
 const slot = value => String(value).padStart(2, "0");

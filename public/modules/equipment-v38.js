@@ -1,11 +1,11 @@
-import { createEquipmentModule as legacyModule } from "./equipment.js?v=43-r2";
-import { annualPlanner } from "../equipment/planner.js?v=43-r2";
-import { executionView } from "../equipment/execution.js?v=43-r2";
-import { registryPanel } from "../equipment/registry-ui.js?v=43-r2";
-import { equipmentStore } from "../equipment/firestore-store.js?v=43-r2";
-import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=43-r2";
-import { monthlyNames } from "../equipment/plan-model.js?v=43-r2";
-import { byId } from "./ui.js?v=43-r2";
+import { createEquipmentModule as legacyModule } from "./equipment.js?v=44";
+import { annualPlanner } from "../equipment/planner.js?v=44";
+import { executionView } from "../equipment/execution.js?v=44";
+import { registryPanel } from "../equipment/registry-ui.js?v=44";
+import { equipmentStore } from "../equipment/firestore-store.js?v=44";
+import { currentPeriod, deadlineWarnings } from "../equipment/execution-model.js?v=44";
+import { monthlyNames } from "../equipment/plan-model.js?v=44";
+import { byId } from "./ui.js?v=44";
 
 export function createEquipmentV38(dependencies) {
   const { db, firestore, registerSnapshot, reportListenerError, userId } = dependencies;

@@ -1,6 +1,6 @@
-import { compatibleUnits, maxQuantity, units, validLots } from "./inventory-quantity.js?v=43-r2";
-import { chemicalCategory, formatLocalDate } from "../utils.js?v=43-r2";
-import { indexOrderCatalog, orderLineProgress, orderPackageCount, orderProfileVersion, standardKind } from "./inventory-items.js?v=43-r2";
+import { compatibleUnits, maxQuantity, units, validLots } from "./inventory-quantity.js?v=44";
+import { chemicalCategory, formatLocalDate } from "../utils.js?v=44";
+import { indexOrderCatalog, orderLineProgress, orderPackageCount, orderProfileVersion, standardKind } from "./inventory-items.js?v=44";
 
 export const inventoryCollections = {
   stock: "magazyn_partie",

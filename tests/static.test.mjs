@@ -71,14 +71,14 @@ test("the dashboard links directly to warnings and affected lots can be replenis
   assert.match(modules, /createButton\("Otwórz pozycję", [^\n]+\(\) => openPosition\(lot\)/);
   assert.match(modules, /presentForm\("Edytuj partię"\)/);
   assert.match(modules, /buildChemicalAlerts\(categoryItems, threshold\)/);
-  assert.match(app, /\.\/modules\/chemicals\.js\?v=43-r2/);
-  assert.match(html, /\.\/app\.js\?v=43-r2/);
+  assert.match(app, /\.\/modules\/chemicals\.js\?v=44/);
+  assert.match(html, /\.\/app\.js\?v=44/);
 });
 
 test("all visible full dates use the Polish day-month-year format", () => {
   assert.match(modules, /ważna do \$\{formatPolishDate\(alertData\.date\)\}/);
   assert.match(modules, /TERMIN MINĄŁ \$\{formatPolishDate\(alertData\.date\)\}/);
-  assert.match(modules, /Ważność:.*formatPolishDate\(item\.expiry\)/s);
+  assert.match(modules, /Ważność:.*formatPolishDate\(item\.expiry, "brak terminu"\)/s);
   assert.match(modules, /Wykonano: \$\{formatPolishDate\(task\.doneDate\)\}/);
   assert.match(modules, /Wykonano: \$\{formatPolishDate\(equipment\.doneDate\)\}/);
   assert.match(modules, /Dzień: \$\{formatPolishDate\(selectedDay\)\}/);
@@ -107,7 +107,7 @@ test("all local JavaScript imports use one cache version", () => {
   const localImports = [...`${app}\n${modules}`.matchAll(/from "(\.{1,2}\/[^"?]+\.js(?:\?[^"]*)?)"/g)]
     .map((match) => match[1]);
   assert.ok(localImports.length > 0);
-  assert.ok(localImports.every((path) => path.endsWith("?v=43-r2")));
+  assert.ok(localImports.every((path) => path.endsWith("?v=44")));
 });
 
 test("only the three equipment panels and their module graph are in the app shell", async () => {
@@ -119,13 +119,13 @@ test("only the three equipment panels and their module graph are in the app shel
   const directory = new URL("../public/equipment/", import.meta.url);
   const names = (await readdir(directory)).filter(name => name.endsWith(".js"));
   for (const name of names) {
-    assert.ok(serviceWorker.includes("./equipment/" + name + "?v=43-r2"), name);
+    assert.ok(serviceWorker.includes("./equipment/" + name + "?v=44"), name);
     const content = await readFile(new URL(name, directory), "utf8");
     for (const [, path] of content.matchAll(/from "(\.{1,2}\/[^"]+\.js[^"]*)"/g)) {
-      assert.ok(path.endsWith("?v=43-r2"), path);
+      assert.ok(path.endsWith("?v=44"), path);
     }
   }
-  assert.ok(serviceWorker.includes("./modules/equipment-v38.js?v=43-r2"));
+  assert.ok(serviceWorker.includes("./modules/equipment-v38.js?v=44"));
 });
 
 test("PWA caches PNG icons for Android, Apple Home Screen, and browser tabs", async () => {
@@ -154,11 +154,11 @@ test("PWA caches PNG icons for Android, Apple Home Screen, and browser tabs", as
     assert.equal(png[25], 2, "Opaque RGB icon");
   }));
   assert.match(serviceWorker, /APP_SHELL/);
-  assert.match(serviceWorker, /const CACHE_NAME = "e-lab-v43-r2"/);
-  assert.match(html, /styles\.css\?v=43-r2/);
-  assert.match(serviceWorker, /styles\.css\?v=43-r2/);
+  assert.match(serviceWorker, /const CACHE_NAME = "e-lab-v44"/);
+  assert.match(html, /styles\.css\?v=44/);
+  assert.match(serviceWorker, /styles\.css\?v=44/);
   assert.match(serviceWorker, /\.\/modules\/chemicals\.js/);
-  for (const name of ["icons", "navigation", "shell", "inventory-statistics", "inventory-statistics-data", "water-plan", "water-store", "water-monitoring"]) assert.ok(serviceWorker.includes(`./modules/${name}.js?v=43-r2`));
+  for (const name of ["icons", "navigation", "shell", "inventory-statistics", "inventory-statistics-data", "water-plan", "water-store", "water-monitoring"]) assert.ok(serviceWorker.includes(`./modules/${name}.js?v=44`));
 });
 
 test("Firebase deployment uses Application Default Credentials", () => {

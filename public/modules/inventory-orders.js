@@ -1,10 +1,10 @@
-import { chemicalCategory, formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=43-r2";
-import { createElement } from "./ui.js?v=43-r2";
-import { formatQuantity, matchesInventorySearch, quantity } from "./inventory-quantity.js?v=43-r2";
-import { lotOptions, orderLineProgress, orderPackageCount } from "./inventory-items.js?v=43-r2";
-import { button, details, field, input, orderDescriptionLimit, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=43-r2";
-import { createOrderDocx, orderColumns } from "./inventory-docx.js?v=43-r2";
-import { requireInventoryConnection } from "./inventory-store.js?v=43-r2";
+import { chemicalCategory, formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=44";
+import { createElement } from "./ui.js?v=44";
+import { formatQuantity, matchesInventorySearch, quantity } from "./inventory-quantity.js?v=44";
+import { lotOptions, orderLineProgress, orderPackageCount } from "./inventory-items.js?v=44";
+import { button, details, field, input, orderDescriptionLimit, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=44";
+import { createOrderDocx, orderColumns } from "./inventory-docx.js?v=44";
+import { requireInventoryConnection } from "./inventory-store.js?v=44";
 
 export const orderRequesters = ["B. Joachim", "A. Cieniewski", "K. Łoboda", "J. Gosławska", "M. Piasecka"];
 const requesterStorage = "e-lab-order-requester";
