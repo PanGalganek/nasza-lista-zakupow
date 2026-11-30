@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=45";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=45";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=45";
+import { activityLabel, searchText } from "./model.js?v=46";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=46";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=46";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -34,6 +34,7 @@ export function executionView(api) {
   let equipment = {};
   let assignments = {};
   let source;
+  let sourceViewRequest;
   let plans = [];
   let current = currentPeriod();
   let selection = current;
@@ -50,6 +51,7 @@ export function executionView(api) {
   let historyCursor;
   let historyYear;
   const dialog = get("dialog");
+  const sourceView = get("source");
   const history = get("history");
   const historyPeriod = document.getElementById("history-year");
   const historyVisible = () => history?.open && !history.closest("#equipment-history")?.hidden;
@@ -328,6 +330,28 @@ export function executionView(api) {
   get("month").onchange = () => setPeriod(selection.year, Number(get("month").value));
   get("today").onclick = () => setPeriod(current.year, current.month, true);
   get("query").oninput = get("filter").onchange = renderRows;
+  if (sourceView) sourceView.ontoggle = async () => {
+    if (!sourceView.open || sourceViewRequest) return;
+    const holder = get("source-rows");
+    holder.textContent = "Wczytywanie wykonań źródłowych…";
+    const request = sourceViewRequest = api.loadSource();
+    try {
+      const { sources } = await request;
+      if (sourceViewRequest !== request) return;
+      const completed = sources.filter(row => row.doneDate)
+        .sort((a, b) => b.doneDate.localeCompare(a.doneDate) || collator.compare(a.name, b.name));
+      holder.replaceChildren(...(completed.length ? completed.map(row => {
+        const item = node("article", undefined, "entry");
+        item.append(node("h3", row.name), node("p", (row.type ?? "Rodzaj niepodany") + " · Planowany miesiąc: "
+          + monthlyNames[Number(row.month) - 1] + " · Wykonano " + dateText(row.doneDate), "muted"));
+        return item;
+      }) : [node("p", "Brak wykonań źródłowych.", "muted")]));
+    } catch (error) {
+      if (sourceViewRequest !== request) return;
+      sourceViewRequest = undefined;
+      holder.textContent = error.message;
+    }
+  };
   // The separate local register tool still mounts its history panel.
   if (history) {
     history.ontoggle = () => {
@@ -391,6 +415,11 @@ export function executionView(api) {
       plans = [];
       loaded = refreshPending = false;
       historyKey = source = undefined;
+      if (sourceView) {
+        sourceViewRequest = undefined;
+        sourceView.open = false;
+        get("source-rows").replaceChildren();
+      }
       requestEpoch++;
       if (dialog.open) dialog.close();
     },

@@ -1,10 +1,11 @@
-import { activityLabel, searchText } from "./model.js?v=45";
-import { copyDialog } from "./plan-copy.js?v=45";
-import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=45";
+import { activityLabel, searchText } from "./model.js?v=46";
+import { copyDialog } from "./plan-copy.js?v=46";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=46";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
-const dateLabel = value => value.split("-").reverse().join(".");
+const plannedPlural = new Intl.PluralRules("pl");
+const plannedLabels = { one: "zaplanowana czynność", few: "zaplanowane czynności", many: "zaplanowanych czynności" };
 const equipmentLabel = device => device.name + (device.number ? " · " + device.number : "");
 const matchesQuery = (value, query) => searchText(query).trim().split(/\s+/).every(word => searchText(value).includes(word));
 
@@ -35,12 +36,11 @@ export function annualPlanner(api) {
   let equipment = {};
   let equipmentReady = false;
   let equipmentRevision;
-  let snapshot, entries, operation, dialogState, pickerDevice;
+  let snapshot, entries, operation, movingTermId, pickerDevice;
   let dirty = false;
   let busy = false;
   let conflict = false;
   let refreshFailed = false;
-  let sourceLoaded = false;
   let epoch = 0;
   const dialog = get("dialog");
   const picker = get("picker");
@@ -85,7 +85,8 @@ export function annualPlanner(api) {
     const editing = Boolean(entries);
     get("status").textContent = !snapshot ? "Wczytywanie planu na " + year + "…"
       : (approved ? "Plan zatwierdzony" : draft ? "Szkic harmonogramu" : "Brak planu") + " · " + year
-      + (approved && draft ? " · Są zapisane zmiany w szkicu" : "") + (dirty ? " · Niezapisane zmiany" : "");
+      + (editing ? " · Tryb edycji" : approved && draft ? " · Są zapisane zmiany w szkicu" : "")
+      + (dirty ? " · Niezapisane zmiany" : "");
     get("start").hidden = !snapshot || editing || Boolean(approved || draft);
     get("edit").hidden = !snapshot || editing || !(approved || draft);
     get("copy").hidden = !snapshot;
@@ -96,6 +97,7 @@ export function annualPlanner(api) {
     for (const id of ["start", "edit", "save", "approve", "close", "reload"]) get(id).disabled = busy;
     get("save").disabled ||= conflict;
     get("approve").disabled ||= conflict;
+    get("add").hidden = !editing;
     get("add").disabled = busy || conflict;
     get("year").disabled = busy;
     get("year-form").querySelector("button").disabled = busy;
@@ -113,7 +115,7 @@ export function annualPlanner(api) {
     if (!snapshot) return;
     const current = visibleEntries();
     const counts = planCounts(current);
-    get("total").textContent = "Rok " + year + " · " + counts.total + " zaplanowanych · " + counts.completed + " wykonanych";
+    get("total").textContent = "Rok " + year + " · " + counts.total + " " + plannedLabels[plannedPlural.select(counts.total)];
     for (const [index, { control, value }] of monthTiles.entries()) {
       control.setAttribute("aria-pressed", String(index + 1 === month));
       value.textContent = counts.months[index];
@@ -163,36 +165,31 @@ export function annualPlanner(api) {
     if (number) details.append(node("p", number, "muted"));
     if (device?.status === "withdrawn") details.append(node("p", "Sprzęt usunięty", "muted"));
     else if (activity?.active === false) details.append(node("p", "Czynność nieaktywna", "muted"));
-    details.append(node("p", term.doneDate ? "Wykonano " + dateLabel(term.doneDate) : "Do wykonania",
-      term.doneDate ? "pill approved" : "pill"));
     item.append(details);
-    if (term.doneDate) return item;
-    const actions = node("div", undefined, "actions plan-row-actions");
-    if (entries) {
-      const move = button("Zmień miesiąc", () => openDialog(term, label, kind, true), "Zmień miesiąc · " + label + " · " + kind);
-      move.disabled = busy || conflict || device?.status !== "active" || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
-      const remove = button("Usuń z planu", () => {
-        if (!busy && !conflict && confirm("Usunąć z planu: " + label + " · " + kind + "?")) {
-          if (change(entries.filter(item => item.id !== term.id || item.doneDate))) {
-            message("Usunięto termin ze zmian roboczych.");
-            get("add").focus({ preventScroll: true });
-          }
-        }
-      }, "Usuń z planu · " + label + " · " + kind);
-      remove.disabled = busy || conflict;
-      actions.append(move, remove);
-    } else if (snapshot.state.approved && device) {
-      const complete = button("Wpisz wykonanie", () => openDialog(term, label, kind, false), "Wpisz wykonanie · " + label + " · " + kind);
-      complete.disabled = busy;
-      actions.append(complete);
+    if (!entries) return item;
+    if (term.doneDate) {
+      details.append(node("p", "Tego terminu nie można przenieść ani usunąć. Zmiany wykonania są dostępne w zakładce Realizacja.", "muted"));
+      return item;
     }
-    if (actions.children.length) item.append(actions);
+    const actions = node("div", undefined, "actions plan-row-actions");
+    const move = button("Zmień miesiąc", () => openMoveDialog(term, label, kind), "Zmień miesiąc · " + label + " · " + kind);
+    move.disabled = busy || conflict || device?.status !== "active" || monthlyNames.every((_, index) => occupiedMonth(entries, term.deviceId, term.activityId, index + 1));
+    const remove = button("Usuń z planu", () => {
+      if (!busy && !conflict && confirm("Usunąć z planu: " + label + " · " + kind + "?")) {
+        if (change(entries.filter(item => item.id !== term.id || item.doneDate))) {
+          message("Usunięto termin ze zmian roboczych.");
+          get("add").focus({ preventScroll: true });
+        }
+      }
+    }, "Usuń z planu · " + label + " · " + kind);
+    remove.disabled = busy || conflict;
+    actions.append(move, remove);
+    item.append(actions);
     return item;
   }
 
   function openPicker() {
-    if (!snapshot || busy || conflict) return;
-    if (!entries) edit();
+    if (!entries || busy || conflict) return;
     get("picker-query").value = "";
     showDevicePicker();
     picker.showModal();
@@ -246,21 +243,13 @@ export function annualPlanner(api) {
     select.focus();
   }
 
-  function openDialog(term, label, kind, move) {
-    if (busy || conflict || term.doneDate) return;
-    dialogState = { move, id: term.id };
-    get("dialog-title").textContent = move ? "Zmień miesiąc terminu" : "Wpisz wykonanie";
+  function openMoveDialog(term, label, kind) {
+    if (!entries || busy || conflict || term.doneDate) return;
+    movingTermId = term.id;
     get("dialog-item").textContent = label + " · " + kind + " · " + monthlyNames[month - 1];
     options(get("dialog-to"), monthlyNames.flatMap((name, i) =>
       occupiedMonth(visibleEntries(), term.deviceId, term.activityId, i + 1) ? [] : [[i + 1, name]]), "");
-    get("dialog-target").hidden = !move;
-    get("dialog-to").disabled = !move;
-    get("dialog-date-field").hidden = move;
-    get("dialog-date").disabled = move;
-    get("dialog-date").value = calendarDate();
-    get("dialog-date").max = calendarDate();
     get("dialog-error").textContent = "";
-    get("dialog-save").textContent = move ? "Zapisz zmianę" : "Zapisz wykonanie";
     dialog.showModal();
   }
 
@@ -312,7 +301,7 @@ export function annualPlanner(api) {
       else entries = undefined;
       dirty = false;
       refreshFailed = false;
-      message({ draft: "Zapisano szkic.", approve: "Zatwierdzono harmonogram.", complete: "Zapisano datę wykonania." }[command.action]);
+      message({ draft: "Zapisano szkic.", approve: "Zatwierdzono harmonogram." }[command.action]);
       return true;
     } catch (error) {
       conflict = error.status === 409;
@@ -400,44 +389,29 @@ export function annualPlanner(api) {
   get("approve").onclick = () => persist({ action: "approve", entries: visibleEntries() });
   get("dialog-cancel").onclick = () => dialog.close();
   dialog.oncancel = event => { if (busy) event.preventDefault(); };
-  get("dialog-form").onsubmit = async event => {
+  get("dialog-form").onsubmit = event => {
     event.preventDefault();
-    const term = visibleEntries().find(item => item.id === dialogState?.id);
-    if (!term || term.doneDate || conflict || busy) return;
-    if (dialogState.move) {
-      if (equipment[term.deviceId]?.status === "withdrawn") {
-        get("dialog-error").textContent = "Sprzęt został usunięty. Anuluj niewykonany termin w harmonogramie.";
-        return;
-      }
-      const target = Number(get("dialog-to").value);
-      if (!entries || !Number.isInteger(target) || target < 1 || target > 12 || occupiedMonth(entries, term.deviceId, term.activityId, target)) {
-        get("dialog-error").textContent = "Wybierz miesiąc bez terminu dla tej czynności.";
-        return;
-      }
-      if (change(entries.map(item => item.id === term.id ? { ...item, month: target } : item))) {
-        dialog.close();
-        message("Przeniesiono termin do miesiąca: " + monthlyNames[target - 1] + ".");
-        get("add").focus({ preventScroll: true });
-      }
-    } else if (await persist({ action: "complete", entryId: term.id, doneDate: get("dialog-date").value })) dialog.close();
-  };
-  document.querySelector(".plan-source").addEventListener("toggle", async event => {
-    if (!event.target.open || sourceLoaded) return;
-    try {
-      const { sources } = await api.loadSource();
-      sources.sort((a, b) => a.month.localeCompare(b.month) || collator.compare(a.name, b.name));
-      get("source-title").textContent = "Harmonogram źródłowy · " + sources.length + " pozycji · " + sources.filter(row => row.doneDate).length + " wykonań";
-      get("source-rows").replaceChildren(...sources.map(row => {
-        const item = node("article", undefined, "entry");
-        item.append(node("h3", row.name), node("p", monthlyNames[Number(row.month) - 1] + " · " + (row.type ?? "Rodzaj niepodany")
-          + (row.doneDate ? " · Wykonano " + dateLabel(row.doneDate) : ""), "muted"));
-        return item;
-      }));
-      sourceLoaded = true;
-    } catch (error) {
-      get("source-rows").textContent = error.message;
+    if (!entries || conflict || busy) return;
+    const term = visibleEntries().find(item => item.id === movingTermId);
+    if (!term || term.doneDate) {
+      get("dialog-error").textContent = "Tego terminu nie można przenieść. Sprawdź aktualny harmonogram.";
+      return;
     }
-  });
+    if (equipment[term.deviceId]?.status === "withdrawn") {
+      get("dialog-error").textContent = "Sprzęt został usunięty. Anuluj niewykonany termin w harmonogramie.";
+      return;
+    }
+    const target = Number(get("dialog-to").value);
+    if (!Number.isInteger(target) || target < 1 || target > 12 || occupiedMonth(entries, term.deviceId, term.activityId, target)) {
+      get("dialog-error").textContent = "Wybierz miesiąc bez terminu dla tej czynności.";
+      return;
+    }
+    if (change(entries.map(item => item.id === term.id ? { ...item, month: target } : item))) {
+      dialog.close();
+      message("Przeniesiono termin do miesiąca: " + monthlyNames[target - 1] + ".");
+      get("add").focus({ preventScroll: true });
+    }
+  };
   window.addEventListener("beforeunload", event => {
     if (dirty) event.preventDefault();
   });
@@ -464,12 +438,10 @@ export function annualPlanner(api) {
       equipment = {};
       equipmentReady = false;
       equipmentRevision = undefined;
-      dirty = conflict = refreshFailed = sourceLoaded = false;
+      dirty = conflict = refreshFailed = false;
       if (picker.open) picker.close();
       if (dialog.open) dialog.close();
       resetFilters();
-      get("source-rows").replaceChildren();
-      get("source-title").textContent = "Harmonogram źródłowy";
       render();
     },
   };
