@@ -1,11 +1,11 @@
-import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=42";
-import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=42";
-import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=42";
-import { productId, requireInventoryConnection } from "./inventory-store.js?v=42";
-import { availability } from "./inventory-history.js?v=42";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=42";
-import { renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=42";
-import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=42";
+import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=43-r2";
+import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=43-r2";
+import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=43-r2";
+import { productId, requireInventoryConnection } from "./inventory-store.js?v=43-r2";
+import { availability } from "./inventory-history.js?v=43-r2";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=43-r2";
+import { renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=43-r2";
+import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=43-r2";
 
 export function createChemicalsModule({ db, firestore, registerSnapshot, reportListenerError, inventory, navigation }) {
   const { addDoc, collection, doc, onSnapshot, orderBy, query, updateDoc, writeBatch } = firestore;
@@ -86,23 +86,12 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       if (editId) {
         if (selectedItems.length !== 1) throw new Error("Edycja wymaga dokładnie jednego wiersza.");
         if (inventory) requireInventoryConnection();
-        const packaging = packageFields.get(filled[0][0]);
-        const order = packaging?.readOrder() || {};
-        const orderRoot = packaging?.orderRootId;
         if (inventory && selectedItems[0].productId) await inventory.store.linkLot(editId, selectedItems[0]);
-        else if (orderRoot && orderRoot !== editId && Object.keys(order).length) {
-          const batch = writeBatch(db);
-          batch.update(doc(db, "odczynniki", editId), selectedItems[0]);
-          batch.update(doc(db, "odczynniki", orderRoot), order);
-          await batch.commit();
-        } else {
-          Object.assign(selectedItems[0], order);
-          await updateDoc(doc(db, "odczynniki", editId), selectedItems[0]);
-        }
+        else await updateDoc(doc(db, "odczynniki", editId), selectedItems[0]);
       } else if (inventory) {
         const payload = filled.map(([row, fields]) => {
           const packaging = packageFields.get(row);
-          return { fields: { ...fields, ...packaging.readOrder() }, initial: packaging.initial(fields) };
+          return { fields, initial: packaging.initial(fields) };
         });
         const fingerprint = JSON.stringify(payload);
         if (receiptDraft?.fingerprint !== fingerprint) receiptDraft = { fingerprint, id: inventory.store.operationId() };
@@ -244,7 +233,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
     if (inventory) {
       const representatives = new Map();
       for (const part of sourceLot ? [sourceLot] : [...group.items].sort((a, b) => b.timestamp - a.timestamp)) {
-        const key = JSON.stringify([inventory.catalogId(productId(part)), standardKind(part)]);
+        const key = inventory.orderVariant(part).key;
         if (!representatives.has(key)) representatives.set(key, part);
       }
       source = select([...representatives].map(([key, item]) => [key, batchLabel(item)]));
@@ -331,12 +320,13 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       const suggest = () => {
         const part = representatives.get(source.value);
         if (isStandard) setStandardNumber(part);
-        const history = inventory.productLots(productId(part)).filter((lot) => standardKind(lot) === standardKind(part));
+        const variant = inventory.orderVariant(part);
+        const history = variant.lots;
         const previous = history.filter((lot) => lot.packageAmount).sort((a, b) => b.timestamp - a.timestamp)[0];
-        const root = history.find((lot) => lot.id === inventory.catalogId(productId(part)));
+        const root = variant.product;
         const pack = part.packageAmount ? part : previous;
         packaging = inventory.fields({ ...part, packageAmount: pack?.packageAmount, packageUnit: pack?.packageUnit,
-          producer: part.producer || root?.producer, formula: part.formula || root?.formula, cas: part.cas || root?.cas }, false, true);
+          producer: part.producer || root?.producer, formula: part.formula || root?.formula, cas: part.cas || root?.cas }, false);
         box.replaceChildren(packaging.node);
         if (!sourceLot) usageInput.value = part.usage || "";
         selectedKey = "";
@@ -374,11 +364,13 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
             if (!inventory.ordersReady()) throw new Error("Poczekaj na wczytanie aktywnych zamówień i ponów zapis.");
             const values = packaging.read();
             const initial = packaging.initial(values);
-            const [product] = JSON.parse(source.value);
+            const variant = inventory.orderVariant(representatives.get(source.value));
+            if (!variant || variant.key !== source.value) throw new Error("Powiązanie produktu zmieniło się. Otwórz formularz ponownie.");
+            if (variant.kind && standardKind(data) !== variant.kind) throw new Error("Zachowaj rodzaj wzorca wybranego wariantu.");
             const deliveryLink = readDelivery();
             const fingerprint = JSON.stringify([data.name, data.group, data.usage, data.received, data.expiry, data.category, values, source.value, initial, deliveryLink]);
             if (receipt?.fingerprint !== fingerprint) receipt = { fingerprint, id: inventory.store.operationId() };
-            await inventory.store.receive([{ fields: { ...data, ...values, productId: inventory.catalogId(product) }, initial }], receipt.id, deliveryLink);
+            await inventory.store.receive([{ fields: { ...data, ...values, productId: variant.product.id }, initial }], receipt.id, deliveryLink);
           } else await addDoc(collection(db, "odczynniki"), data);
           navigation?.close(true);
           notify("Zapisano nową partię.");
@@ -482,6 +474,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       const controls = createElement("div", "lab-actions");
       controls.append(createButton("Nowa partia", `Dodaj nową pozycję do ${group.name}`, () => openNewLot(group), "lab-button lab-button-primary"));
       card.append(controls);
+      if (inventory) card.append(inventory.orderData(group.items));
 
       group.items.forEach((item) => {
         const expiryDate = item.expiry ? parseLocalDate(item.expiry) : null;

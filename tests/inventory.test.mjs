@@ -7,8 +7,8 @@ import { productStatistics, statisticsQuantity, statisticsRange } from "../publi
 import { calculateTheory } from "../public/modules/inventory-theory.js";
 import { expiryDaysLabel, warningGroups, warsawDate } from "../public/modules/inventory-alerts.js";
 import { createOrderDocx, orderColumns } from "../public/modules/inventory-docx.js";
-import { indexCatalog, legacyCatalogKey, lotOptions, orderItemKey, orderStatus, readableLotNames, standardKind } from "../public/modules/inventory-items.js";
-import { orderDefaults, orderItems, orderRequesters, suggestedOrderLot } from "../public/modules/inventory-orders.js";
+import { indexCatalog, indexOrderCatalog, legacyCatalogKey, lotOptions, orderStatus, readableLotNames, standardKind } from "../public/modules/inventory-items.js";
+import { orderDefaults, orderRequesters, suggestedOrderLot } from "../public/modules/inventory-orders.js";
 
 test("quantities convert exactly and colours use the unrounded ratio", () => {
   assert.equal(quantity("0,5", "kg"), quantity("500", "g"));
@@ -168,11 +168,11 @@ test("expiry alerts use Warsaw midnight and rank deadlines by urgency", () => {
 test("orders use the product purchasing profile and fall back to available legacy data", () => {
   const legacy = { name: "Wzorzec żelaza", producer: "Przykładowy producent" };
   const lots = [{ timestamp: 2, packageAmount: quantity("500", "g"), packageUnit: "g", orderPackages: 2 }];
-  assert.deepEqual(orderDefaults(legacy, []), { description: "Wzorzec żelaza Przykładowy producent", size: "", unit: "", count: 1 });
-  assert.deepEqual(orderDefaults(legacy, lots), { description: "Wzorzec żelaza Przykładowy producent", size: "500", unit: "g", count: 2 });
+  assert.deepEqual(orderDefaults({ product: legacy, lots: [], profile: {} }), { description: "Wzorzec żelaza Przykładowy producent", size: "", unit: "", count: 1 });
+  assert.deepEqual(orderDefaults({ product: legacy, lots, profile: { packages: 2 } }), { description: "Wzorzec żelaza Przykładowy producent", size: "500", unit: "g", count: 2 });
   const description = "Wzorzec SO₄²⁻\nCertyfikat jakości";
-  const profile = { ...legacy, orderDescription: description, orderPackaging: { amount: quantity("125", "ml"), unit: "ml" }, orderPackages: 4 };
-  assert.deepEqual(orderDefaults(profile, lots), { description, size: "125", unit: "ml", count: 4 });
+  const profile = { description, packaging: { amount: quantity("125", "ml"), unit: "ml" }, packages: 4 };
+  assert.deepEqual(orderDefaults({ product: legacy, lots, profile }), { description, size: "125", unit: "ml", count: 4 });
 });
 
 test("orders group matching lots and retain separate O and B variants", () => {
@@ -183,14 +183,50 @@ test("orders group matching lots and retain separate O and B variants", () => {
   const unknown = { ...base, id: "d", usage: "Oznaczenia okresowe i bieżące" };
   assert.equal(standardKind(unknown), "");
   assert.equal(standardKind({ ...c, category: "Odczynniki" }), "");
-  assert.notEqual(legacyCatalogKey(a), legacyCatalogKey({ ...a, orderDescription: "Wzorzec Mn²⁺ 10 µg/L" }));
-  assert.equal(orderItemKey(a), orderItemKey(b));
-  assert.notEqual(orderItemKey(a), orderItemKey(c));
-  const groups = orderItems([a, b, c, unknown], new Map());
+  assert.equal(legacyCatalogKey(a), legacyCatalogKey({ ...a, orderDescription: "Wzorzec Mn²⁺ 10 µg/L" }));
+  const { items: groups, byLot } = indexOrderCatalog([a, b, c, unknown]);
+  assert.equal(byLot.get(a.id).key, byLot.get(b.id).key);
+  assert.notEqual(byLot.get(a.id).key, byLot.get(c.id).key);
   assert.deepEqual([...groups.values()].map(({ kind, lots }) => [kind, lots.map(({ id }) => id)]),
     [["O", ["a", "b"]], ["B", ["c"]], ["", ["d"]]]);
   assert.equal(suggestedOrderLot([a, b]).id, "b");
   assert.equal(suggestedOrderLot([a, { ...b, stock: { status: "used" } }]).id, "a");
+  const linked = indexOrderCatalog([{ ...a, productId: "a", orderProfiles: {
+    periodic: { description: "Specyfikacja O", packaging: null, packages: 1 },
+    regular: { description: "Specyfikacja B", packaging: null, packages: 2 },
+  } }, { ...c, productId: "a" }]);
+  assert.equal(linked.items.size, 2);
+  assert.equal(orderDefaults(linked.byLot.get(a.id)).description, "Specyfikacja O");
+  assert.equal(orderDefaults(linked.byLot.get(c.id)).description, "Specyfikacja B");
+});
+
+test("older lots provide shared order fields without guessing disputed values", () => {
+  const root = { id: "a", timestamp: 1, name: "Wzorzec testowy", category: "Wzorce", group: "II-24/17",
+    orderDescription: "Próbka stężenia 1", orderPackaging: { amount: quantity("100", "ml"), unit: "ml" } };
+  const peer = { id: "b", timestamp: 2, name: root.name, category: root.category, group: "II-24/18", orderPackages: 2 };
+  const original = indexOrderCatalog([peer, root]);
+  const entry = original.byLot.get(peer.id);
+  assert.equal(entry, original.byLot.get(root.id));
+  assert.deepEqual(orderDefaults(entry), { description: root.orderDescription, size: "100", unit: "ml", count: 2 });
+  const different = { ...peer, orderDescription: "Próbka stężenia 2",
+    orderPackaging: { amount: quantity("150", "ml"), unit: "ml" } };
+  const disputed = indexOrderCatalog([different, root]).byLot.get(root.id);
+  assert.equal(disputed.key, entry.key);
+  assert.deepEqual(disputed.conflicts, ["description", "packaging"]);
+  assert.deepEqual(disputed.profile, { packages: 2 });
+  assert.equal(disputed.canSeparate, true);
+  const resolved = { ...root, orderProfiles: { common: { description: root.orderDescription, packaging: null, packages: 3 } } };
+  const fresh = { ...peer, id: "c", productId: root.id, group: "II-24/19", orderPackages: undefined };
+  const after = indexOrderCatalog([resolved, different, fresh]);
+  assert.equal(after.byLot.get(fresh.id).key, entry.key);
+  assert.deepEqual(after.byLot.get(peer.id).conflicts, []);
+  assert.equal(orderDefaults(after.byLot.get(peer.id)).count, 3);
+  assert.equal(different.orderDescription, "Próbka stężenia 2");
+  const separated = indexOrderCatalog([{ ...root, orderProfiles: { common: { separate: true } } }, different]);
+  assert.equal(separated.items.size, 2);
+  assert.equal(separated.byLot.get(peer.id).profile.description, different.orderDescription);
+  assert.equal(indexOrderCatalog([{ ...root, cas: "A" }, { ...peer, cas: "B" }]).items.size, 2);
+  assert.equal(indexOrderCatalog([{ ...root, productId: "a" }, { ...peer, productId: "b" }]).items.size, 2);
 });
 
 test("batch choices identify duplicate or unnamed lots and distinguish O from B", () => {

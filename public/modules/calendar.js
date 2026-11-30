@@ -1,6 +1,6 @@
-import { monthNames } from "./constants.js?v=42";
-import { byId, createElement, iconButton, notify } from "./ui.js?v=42";
-import { formatLocalDate, formatPolishDate, shiftCalendarMonth } from "../utils.js?v=42";
+import { monthNames } from "./constants.js?v=43-r2";
+import { byId, createElement, iconButton, notify } from "./ui.js?v=43-r2";
+import { formatLocalDate, formatPolishDate, shiftCalendarMonth } from "../utils.js?v=43-r2";
 
 export function createCalendarModule({ db, firestore, registerSnapshot, reportListenerError, navigation }) {
   const { addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query } = firestore;

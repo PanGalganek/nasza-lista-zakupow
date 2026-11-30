@@ -1,6 +1,6 @@
-import { activityLabel } from "./model.js?v=42";
-import { copyCandidates } from "./copy-model.js?v=42";
-import { monthlyNames, validYear } from "./plan-model.js?v=42";
+import { activityLabel } from "./model.js?v=43-r2";
+import { copyCandidates } from "./copy-model.js?v=43-r2";
+import { monthlyNames, validYear } from "./plan-model.js?v=43-r2";
 
 const get = id => document.getElementById("copy-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -139,26 +139,30 @@ export function copyDialog(api, onCopied) {
   async function loadPreview() {
     const year = Number(get("source").value);
     const run = ++previewRun;
-    if (sourceYear !== year) omitted.clear();
+    if (sourceYear !== year) {
+      omitted.clear();
+      groups = [];
+      renderGroups();
+    }
     sourceYear = year;
     preview = undefined;
-    groups = [];
-    renderGroups();
+    get("error").textContent = "";
     controls();
     if (!validYear(year)) {
       get("rows").textContent = "Brak zatwierdzonych harmonogramów do skopiowania.";
       return;
     }
-    get("rows").textContent = "Wczytywanie terminów…";
+    if (!groups.length) get("rows").textContent = "Wczytywanie terminów…";
     try {
-      const [plan, registry] = await Promise.all([loadPlan(year), loadRegistry()]);
+      const plan = await loadPlan(year);
+      const registry = await loadRegistry();
       if (!dialog.open || run !== previewRun) return;
       groups = grouped(copyCandidates(plan.state.approved, registry.state.equipment), registry.state.equipment);
       preview = { sourceYear: year, sourceRevision: plan.revision, registryRevision: registry.revision };
       renderGroups();
       if (!groups.length) get("rows").textContent = "W zatwierdzonym planie nie ma terminów aktywnego sprzętu i czynności.";
     } catch (error) {
-      if (run === previewRun) get("rows").textContent = error.message;
+      if (run === previewRun) get("error").textContent = error.message;
     }
     controls();
   }
@@ -225,7 +229,7 @@ export function copyDialog(api, onCopied) {
     } catch (error) {
       if (error.status === 409) {
         await checkTarget();
-        if (targetReady) preview = undefined;
+        if (targetReady) await loadPreview();
         else if (error.message.includes(get("target-status").textContent)) setTargetStatus("");
       }
       get("error").textContent = error.message;
@@ -236,6 +240,9 @@ export function copyDialog(api, onCopied) {
   };
 
   return {
+    refreshRegistry(revision) {
+      if (dialog.open && !busy && !checkingSources && validYear(sourceYear) && revision !== preview?.registryRevision) loadPreview();
+    },
     open(preferred) {
       groups = [];
       omitted = new Set();

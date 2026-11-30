@@ -1,7 +1,7 @@
-import { taskCategories } from "./constants.js?v=42";
-import { byId, createElement, iconButton, notify } from "./ui.js?v=42";
-import { formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=42";
-import { createWaterMonitoring } from "./water-monitoring.js?v=42";
+import { taskCategories } from "./constants.js?v=43-r2";
+import { byId, createElement, iconButton, notify } from "./ui.js?v=43-r2";
+import { formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=43-r2";
+import { createWaterMonitoring } from "./water-monitoring.js?v=43-r2";
 
 export function createScheduleModule({ db, firestore, registerSnapshot, reportListenerError, navigation }) {
   const water = createWaterMonitoring({ db, firestore, navigation });

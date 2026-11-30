@@ -1,6 +1,6 @@
-import { compatibleUnits, maxQuantity, units, validLots } from "./inventory-quantity.js?v=42";
-import { chemicalCategory, formatLocalDate } from "../utils.js?v=42";
-import { orderLineProgress, orderPackageCount, standardKind } from "./inventory-items.js?v=42";
+import { compatibleUnits, maxQuantity, units, validLots } from "./inventory-quantity.js?v=43-r2";
+import { chemicalCategory, formatLocalDate } from "../utils.js?v=43-r2";
+import { indexOrderCatalog, orderLineProgress, orderPackageCount, orderProfileVersion, standardKind } from "./inventory-items.js?v=43-r2";
 
 export const inventoryCollections = {
   stock: "magazyn_partie",
@@ -27,7 +27,7 @@ export function requireInventoryConnection() {
 }
 
 export function createInventoryStore(db, firestore) {
-  const { collection, doc, runTransaction, serverTimestamp } = firestore;
+  const { collection, doc, getDocFromServer, runTransaction, serverTimestamp } = firestore;
   const ref = (key, id) => doc(db, inventoryCollections[key], id);
   const lotRef = (id) => doc(db, "odczynniki", id);
 
@@ -80,6 +80,37 @@ export function createInventoryStore(db, firestore) {
       reserveRoots(transaction, roots);
       transaction.update(lotRef(id), fields);
     });
+  }
+
+  async function saveOrderProfile(entry, profile) {
+    requireInventoryConnection();
+    const rootId = entry.product.id;
+    const ids = [...new Set([rootId, ...entry.lots.map((lot) => lot.id)])];
+    const version = orderProfileVersion(entry);
+    const conflict = () => new Error("Dane produktu zostały zmienione w innym oknie. Otwórz formularz ponownie.");
+    try {
+      await runTransaction(db, async (transaction) => {
+        const snapshots = await Promise.all(ids.map((id) => transaction.get(lotRef(id))));
+        const lots = snapshots.filter((snapshot) => snapshot.exists()).map((snapshot) => ({ ...snapshot.data(), id: snapshot.id }));
+        const current = indexOrderCatalog(lots).items.get(entry.key);
+        const root = snapshots[0];
+        if (!root.exists() || productId({ ...root.data(), id: rootId }) !== rootId
+            || !current || orderProfileVersion(current) !== version) {
+          throw conflict();
+        }
+        const saved = { ...profile, revision: (current.stored?.revision ?? 0) + 1,
+          ...((current.stored?.separate || profile.separate) && { separate: true }) };
+        transaction.update(root.ref, { [`orderProfiles.${entry.slot}`]: saved });
+      });
+    } catch (error) {
+      if (error.code === "permission-denied") {
+        // Firestore can reject the stale revision before the SDK retries the transaction.
+        const root = await getDocFromServer(lotRef(rootId)).catch(() => null);
+        if (root?.exists() && root.data().orderProfiles?.[entry.slot]?.revision !== entry.stored?.revision) throw conflict();
+        throw new Error("Zapis wspólnych danych do zamówienia jest niedostępny.", { cause: error });
+      }
+      throw error;
+    }
   }
 
   function writeOperation(transaction, id, kind, changes, details) {
@@ -262,5 +293,5 @@ export function createInventoryStore(db, firestore) {
     if (size < 1 || size > maxLotsPerTransaction) throw new Error(`Jedna operacja może objąć najwyżej ${maxLotsPerTransaction} partii.`);
   }
 
-  return { ref, receive, establish, correctOpening, withdraw, close, reverse, operationId, linkLot };
+  return { ref, receive, establish, correctOpening, withdraw, close, reverse, operationId, linkLot, saveOrderProfile };
 }

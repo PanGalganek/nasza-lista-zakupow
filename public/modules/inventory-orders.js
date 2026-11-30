@@ -1,10 +1,10 @@
-import { chemicalCategory, formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=42";
-import { createElement } from "./ui.js?v=42";
-import { formatQuantity, matchesInventorySearch, quantity } from "./inventory-quantity.js?v=42";
-import { lotOptions, orderItemKey, orderLineProgress, orderPackageCount, standardKind } from "./inventory-items.js?v=42";
-import { button, details, field, input, orderDescriptionLimit, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=42";
-import { createOrderDocx, orderColumns } from "./inventory-docx.js?v=42";
-import { productId, requireInventoryConnection } from "./inventory-store.js?v=42";
+import { chemicalCategory, formatLocalDate, formatPolishDate, parseLocalDate } from "../utils.js?v=43-r2";
+import { createElement } from "./ui.js?v=43-r2";
+import { formatQuantity, matchesInventorySearch, quantity } from "./inventory-quantity.js?v=43-r2";
+import { lotOptions, orderLineProgress, orderPackageCount } from "./inventory-items.js?v=43-r2";
+import { button, details, field, input, orderDescriptionLimit, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=43-r2";
+import { createOrderDocx, orderColumns } from "./inventory-docx.js?v=43-r2";
+import { requireInventoryConnection } from "./inventory-store.js?v=43-r2";
 
 export const orderRequesters = ["B. Joachim", "A. Cieniewski", "K. Łoboda", "J. Gosławska", "M. Piasecka"];
 const requesterStorage = "e-lab-order-requester";
@@ -25,25 +25,15 @@ function registerOrderName(product) {
     ? `${product.name} ${product.producer}` : product.name;
 }
 
-export function orderDefaults(product, lots) {
+export function orderDefaults({ product, lots, profile }) {
   const previous = lots.filter((record) => record.packageAmount).sort((a, b) => b.timestamp - a.timestamp)[0];
-  const packaging = product.orderPackaging || (previous && { amount: previous.packageAmount, unit: previous.packageUnit });
+  const packaging = profile.packaging || (previous && { amount: previous.packageAmount, unit: previous.packageUnit });
   return {
-    description: product.orderDescription?.trim() || registerOrderName(product),
+    description: profile.description || registerOrderName(product),
     size: packaging ? formatQuantity(packaging.amount, packaging.unit).replace(/\s+[^\s]+$/, "").replace(/\s/g, "") : "",
     unit: packaging?.unit || "",
-    count: product.orderPackages || previous?.orderPackages || 1,
+    count: profile.packages || 1,
   };
-}
-
-export function orderItems(lots, products) {
-  const items = new Map();
-  for (const lot of lots) {
-    const key = orderItemKey(lot);
-    if (!items.has(key)) items.set(key, { product: products.get(productId(lot)) || lot, kind: standardKind(lot), lots: [] });
-    items.get(key).lots.push(lot);
-  }
-  return items;
 }
 
 export function suggestedOrderLot(lots) {
@@ -54,6 +44,7 @@ export function suggestedOrderLot(lots) {
 }
 
 function orderLine(product, lot, current) {
+  if (current.conflicts.length) throw new Error("Rozstrzygnij sprzeczne dane zamówieniowe w rejestrze produktu.");
   const size = String(current.size).trim();
   const count = Number(current.count || 1);
   if (!Number.isInteger(count) || count < 1 || count > 10000) throw new Error("Podaj liczbę opakowań od 1 do 10 000.");
@@ -62,7 +53,7 @@ function orderLine(product, lot, current) {
   const name = current.description.trim() || registerOrderName(product);
   if (name.length > orderDescriptionLimit) throw new Error("Opis zamówieniowy jest zbyt długi.");
   if (current.expiry && !parseLocalDate(current.expiry)) throw new Error("Podaj poprawny termin ważności partii.");
-  const line = { productId: productId(lot), lotId: lot.id, name, amount, packages: count, expiry: current.expiry, standardKind: current.standardKind };
+  const line = { productId: product.id, lotId: lot.id, name, amount, packages: count, expiry: current.expiry, standardKind: current.standardKind };
   return { ...line, notes: orderColumns(line, "")[10] };
 }
 
@@ -84,7 +75,7 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
     const history = details("Historia wygenerowanych zamówień");
     const status = createElement("p", "text-sm text-red-700");
     status.setAttribute("role", "status");
-    const items = orderItems(inventory.allLots(), new Map(inventory.products()));
+    let items = inventory.orderItems();
     const selection = panel();
     const warnings = createElement("button", "lab-button lab-button-warning", "Przejdź do ostrzeżeń");
     warnings.type = "button";
@@ -93,12 +84,13 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
     container.replaceChildren(note, selection, draft, history);
 
     function ensureRow(key) {
-      const { product, kind, lots } = items.get(key);
+      const entry = items.get(key);
+      const { product, kind, lots, conflicts } = entry;
       const lot = lots.find((part) => part.id === inventory.orderSelections.get(key)) || suggestedOrderLot(lots);
       const overrides = values.get(key);
       const expiry = overrides?.expiry?.lotId === lot.id ? overrides.expiry.value : lot.expiry || "";
       return {
-        product, lot, ...orderDefaults(product, lots), ...overrides, expiry,
+        product, lot, conflicts, ...orderDefaults(entry), ...overrides, expiry,
         standardKind: kind || overrides?.standardKind || "",
       };
     }
@@ -106,9 +98,9 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
     const renderCandidates = () => {
       candidates.replaceChildren();
       if (!search.value.trim()) return;
-      for (const [key, { product, kind, lots }] of items) {
+      for (const [key, { product, kind, lots, profile }] of items) {
         const type = kind === "O" ? "(O) okresowy" : kind === "B" ? "(B) bieżący" : "";
-        if (!matchesInventorySearch(search.value, product.name, type, product.orderDescription, product.producer, product.cas, product.formula,
+        if (!matchesInventorySearch(search.value, product.name, type, profile.description, product.producer, product.cas, product.formula,
           ...lots.flatMap((lot) => [lot.group, lot.lotNumber]))) continue;
         const checkbox = createElement("input");
         checkbox.type = "checkbox";
@@ -165,7 +157,7 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
       }
 
       for (const key of selections) {
-        const { kind, lots } = items.get(key);
+        const { kind, lots, profile, conflicts } = items.get(key);
         const current = ensureRow(key);
         const { product, lot } = current;
         const row = createElement("div", "lab-panel lab-fields");
@@ -200,7 +192,8 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
           inventory.orderStatus(lot).state === "ordered" ? "partia już oznaczona jako zamówiona" : ""].filter(Boolean).join(" · ");
         row.append(createElement("h4", "lab-field-wide lab-section-title", title));
         row.append(descriptionField);
-        if (!product.orderDescription?.trim()) row.append(createElement("p", "lab-muted lab-field-wide",
+        if (conflicts.length) row.append(createElement("p", "lab-notice lab-field-wide", "Rozstrzygnij sprzeczne dane zamówieniowe w rejestrze produktu."));
+        else if (!profile.description) row.append(createElement("p", "lab-muted lab-field-wide",
           "Brak pełnego opisu w rejestrze. Możesz go uzupełnić dla tego zamówienia."));
         const source = field("Dotychczasowa partia", lotSelect);
         source.classList.add("lab-field-wide");
@@ -289,6 +282,11 @@ export function mountInventoryOrders(inventory, { db, firestore }) {
       }
     }
     inventory.onChange("orders", renderOrders);
+    inventory.onChange("catalog", () => {
+      items = inventory.orderItems();
+      renderDraft();
+      renderCandidates();
+    });
     search.addEventListener("input", renderCandidates);
     renderDraft();
     renderOrders();

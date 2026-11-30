@@ -1,8 +1,8 @@
-import { decodeActivities, encodeActivities } from "./activity-codec.js?v=42";
-import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=42";
-import { copyDraft } from "./copy-model.js?v=42";
-import { executionEvent } from "./execution-model.js?v=42";
-import { RegistryError } from "./registry-model.js?v=42";
+import { decodeActivities, encodeActivities } from "./activity-codec.js?v=43-r2";
+import { evolvePlan, executionActions, rowKey, validYear } from "./plan-model.js?v=43-r2";
+import { copyDraft } from "./copy-model.js?v=43-r2";
+import { executionEvent } from "./execution-model.js?v=43-r2";
+import { RegistryError } from "./registry-model.js?v=43-r2";
 
 const blank = { revision: 0, published: "", draft: "" };
 const slot = value => String(value).padStart(2, "0");
@@ -65,6 +65,8 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
   const realizations = new Map();
   const historicalEvents = new Map();
   let registryCache;
+  let registryRead;
+  let registrySession = 0;
   let legacyCache;
   let headers = [];
 
@@ -73,10 +75,12 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
     realizations.clear();
     historicalEvents.clear();
     registryCache = legacyCache = undefined;
+    registryRead = undefined;
+    registrySession++;
     headers = [];
   }
 
-  function registryFrom(devices, links, clockSnapshot) {
+  function registryFrom(devices, links, revision) {
     const equipment = Object.fromEntries(devices.docs.map(document => {
       const value = document.data();
       return [document.id, { ...value, id: document.id, activities: decodeActivities(value.activities) }];
@@ -93,35 +97,74 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
       const effective = current?.activities.find(row => original && row.kind === original.kind && row.label === original.label);
       return current ? [[doc.id, { groupId: current.id, activityId: effective?.id ?? activity, revision }]] : [];
     }));
-    registryCache = { revision: clockSnapshot.data()?.revision, state: { equipment, mapping: { assignments } } };
+    registryCache = { revision, state: { equipment, mapping: { assignments } } };
     return registryCache;
   }
 
-  async function registry() {
+  const fromServer = snapshot => !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+
+  function registryRevision(snapshot) {
+    const revision = snapshot.data()?.revision;
+    if (!fromServer(snapshot) || !Number.isSafeInteger(revision) || revision < 0) throw stale();
+    return revision;
+  }
+
+  async function registry(initialClock) {
+    const session = registrySession;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const before = await getDocFromServer(clock);
+      const before = registryRevision(initialClock ?? await getDocFromServer(clock));
+      initialClock = undefined;
       const [devices, links] = await Promise.all([getDocsFromServer(devicesRef), getDocsFromServer(linksRef)]);
-      const after = await getDocFromServer(clock);
-      if (before.exists() && after.exists() && before.data().revision === after.data().revision
-          && ![before, devices, links, after].some(snapshot => snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) {
+      const after = registryRevision(await getDocFromServer(clock));
+      if (session !== registrySession) throw stale();
+      if (before === after && fromServer(devices) && fromServer(links)) {
+        if (registryCache?.revision > after) return registryCache;
         return registryFrom(devices, links, after);
       }
     }
     throw stale();
   }
 
+  async function currentRegistry(snapshot) {
+    const session = registrySession;
+    const checked = snapshot ?? await getDocFromServer(clock);
+    const revision = registryRevision(checked);
+    if (session !== registrySession) throw stale();
+    if (registryCache?.revision >= revision) return registryCache;
+    if (registryRead?.revision === revision) return registryRead.promise;
+    const pending = { revision, promise: registry(checked) };
+    registryRead = pending;
+    try { return await pending.promise; }
+    finally { if (registryRead === pending) registryRead = undefined; }
+  }
+
   function watchRegistry(draw, error) {
-    const snapshots = new Map();
-    const sources = [devicesRef, linksRef, clock];
-    const stops = sources.map((source, index) => onSnapshot(source, { includeMetadataChanges: true }, snapshot => {
-      // A cache-only snapshot can omit a live card when the client is offline or starting up.
-      if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
-      snapshots.set(index, snapshot);
-      if (snapshots.size === sources.length && snapshots.get(2).exists()) {
-        draw(registryFrom(...sources.map((_, key) => snapshots.get(key))));
+    let active = true, request = 0, delivered, linksLoaded = false, reconnecting = false;
+    async function refresh(read) {
+      const id = ++request;
+      try {
+        const value = await read();
+        if (active && request === id && (value !== delivered || reconnecting)) {
+          delivered = value;
+          reconnecting = false;
+          draw(value);
+        }
+      } catch (cause) {
+        if (active && request === id) error(cause);
       }
-    }, error));
-    return () => stops.forEach(stop => stop());
+    }
+    const stopClock = onSnapshot(clock, { includeMetadataChanges: true }, snapshot => {
+      // Card changes advance this clock atomically. Cached snapshots never establish absence.
+      if (fromServer(snapshot)) refresh(() => currentRegistry(snapshot));
+      else if (snapshot.metadata.fromCache) reconnecting = true;
+    }, error);
+    const stopLinks = onSnapshot(linksRef, { includeMetadataChanges: true }, snapshot => {
+      if (!fromServer(snapshot)) return;
+      // The initial directory read includes links; later link-only edits can leave the clock unchanged.
+      if (linksLoaded && snapshot.docChanges().length) refresh(registry);
+      linksLoaded = true;
+    }, error);
+    return () => { active = false; stopClock(); stopLinks(); };
   }
 
   function assertWritable() {
@@ -166,16 +209,11 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
     return new Map(pairs.filter(Boolean));
   }
 
-  async function knownEquipment() {
-    return registryCache?.state.equipment ?? (await registry()).state.equipment;
-  }
-
-  async function stateFor(year, header, includeLabels, equipment = registryCache?.state.equipment) {
-    const confirmed = equipment ?? await knownEquipment();
+  async function stateFor(year, header, includeLabels, equipment) {
     const [approved, draft, completed] = await Promise.all([readRows(year, header.published), readRows(year, header.draft), readResults(year, header)]);
-    const labels = includeLabels ? await resultLabels(year, completed, confirmed) : undefined;
-    return { approved: header.published ? { entries: withResults(approved, completed, labels, confirmed) } : null,
-      draft: header.draft ? { entries: withResults(draft, completed, labels, confirmed) } : null };
+    const labels = includeLabels ? await resultLabels(year, completed, equipment) : undefined;
+    return { approved: header.published ? { entries: withResults(approved, completed, labels, equipment) } : null,
+      draft: header.draft ? { entries: withResults(draft, completed, labels, equipment) } : null };
   }
 
   function readResults(year, header) {
@@ -192,22 +230,24 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
 
   async function loadPlan(year, includeLabels) {
     const header = (await getDocFromServer(yearRef(year))).data() ?? blank;
-    return { revision: header.revision, state: await stateFor(year, header, includeLabels) };
+    const { revision, state: { equipment } } = await currentRegistry();
+    return { revision: header.revision, registryRevision: revision, state: await stateFor(year, header, includeLabels, equipment) };
   }
 
   async function loadExecution(includeLabels) {
-    const confirmed = await knownEquipment();
-    return Promise.all(headers.filter(([, header]) => header.published).map(async ([year, header]) => {
+    const published = headers.filter(([, header]) => header.published);
+    const { state: { equipment } } = await currentRegistry();
+    return Promise.all(published.map(async ([year, header]) => {
       const [entries, completed] = await Promise.all([readRows(year, header.published), readResults(year, header)]);
-      const labels = includeLabels ? await resultLabels(year, completed, confirmed) : undefined;
-      return { year, revision: header.revision, entries: withResults(entries, completed, labels, confirmed) };
+      const labels = includeLabels ? await resultLabels(year, completed, equipment) : undefined;
+      return { year, revision: header.revision, entries: withResults(entries, completed, labels, equipment) };
     }));
   }
 
   async function hasPendingTerms(deviceId) {
     const years = await getDocsFromServer(col("equipmentYears"));
-    const confirmed = await knownEquipment();
-    const plans = await Promise.all(years.docs.map(record => stateFor(Number(record.id), record.data(), false, confirmed)));
+    const { state: { equipment } } = await currentRegistry();
+    const plans = await Promise.all(years.docs.map(record => stateFor(Number(record.id), record.data(), false, equipment)));
     return plans.some(({ approved, draft }) => [approved, draft].some(plan =>
       plan?.entries.some(entry => entry.deviceId === deviceId && !entry.doneDate)));
   }
@@ -283,7 +323,7 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
       pending = copyDraft(approved, equipment, command.selectedIds, () => ids[i++]).draft;
       Object.assign(record, { sourceYear: String(command.sourceYear), sourceVersion: source.published, sourceRevision: source.revision });
     } else {
-      const evolved = evolvePlan(await stateFor(year, header), command, equipment);
+      const evolved = evolvePlan(await stateFor(year, header, false, equipment), command, equipment);
       pending = evolved.approved && command.action === "approve" ? evolved.approved : evolved.draft;
     }
     // The result documents retain completed terms after their card is removed.
@@ -319,8 +359,8 @@ export function equipmentStore({ db, firestore, userId, canWrite, canDelete = ()
     const header = (await getDoc(yearRef(year))).data() ?? blank;
     if (await getDoc(ref("equipmentHistory", id)).then(doc => doc.exists())) return loadPlan(year);
     if (header.revision !== revision) throw stale();
-    const activeRegistry = registryCache ?? await registry();
-    const data = await stateFor(year, header);
+    const activeRegistry = await currentRegistry();
+    const data = await stateFor(year, header, false, activeRegistry.state.equipment);
     const current = data.approved?.entries.find(row => row.id === command.entryId);
     const after = evolvePlan(data, command, activeRegistry.state.equipment).approved.entries.find(row => row.id === command.entryId);
     const key = executionKey(current);

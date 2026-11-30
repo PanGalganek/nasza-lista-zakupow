@@ -1,9 +1,9 @@
-import { calculateCalendarDays, formatPolishDate, groupChemicalItems, parseLocalDate } from "../utils.js?v=42";
-import { createButton, createElement } from "./ui.js?v=42";
-import { stockLevel } from "./inventory-quantity.js?v=42";
-import { productId } from "./inventory-store.js?v=42";
-import { indexCatalog, orderItemKey, standardKind } from "./inventory-items.js?v=42";
-import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=42";
+import { calculateCalendarDays, formatPolishDate, groupChemicalItems, parseLocalDate } from "../utils.js?v=43-r2";
+import { createButton, createElement } from "./ui.js?v=43-r2";
+import { stockLevel } from "./inventory-quantity.js?v=43-r2";
+import { productId } from "./inventory-store.js?v=43-r2";
+import { indexCatalog, standardKind } from "./inventory-items.js?v=43-r2";
+import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=43-r2";
 
 const categories = [
   ["expired", "Przekroczony termin ważności"],
@@ -86,13 +86,14 @@ export function renderInventoryAlerts(container, lots, threshold, inventory, new
     section.open = open.get(key) ?? container.parentElement?.id === "warningScreen";
     section.append(button("Zaznacz wszystkie", () => {
       for (const { lot } of items) {
-        const itemKey = orderItemKey(lot);
+        const itemKey = inventory.orderVariant(lot).key;
         if (!inventory.orderSelections.has(itemKey)) inventory.orderSelections.set(itemKey, lot.id);
       }
       sync();
     }));
     for (const { lot, days, backup, possibleBackup, otherBackup, retire } of items) {
-      const itemKey = orderItemKey(lot);
+      const variant = inventory.orderVariant(lot);
+      const itemKey = variant.key;
       const row = createElement("div", "lab-alert-row");
       const checkbox = createElement("input");
       checkbox.type = "checkbox";
@@ -117,6 +118,7 @@ export function renderInventoryAlerts(container, lots, threshold, inventory, new
       } else body.append(createElement("strong", "", batchLabel(lot)));
       const action = [retire ? "Zamknij lub wycofaj partię" : "", purchase].filter(Boolean).join(" · ");
       if (action) body.append(createElement("span", "lab-muted", action));
+      if (variant.conflicts.length) body.append(createElement("span", "lab-muted", "Sprawdź sprzeczne dane zamówieniowe."));
       if (otherBackup && !backup) body.append(createElement("span", "lab-muted", `Dostępna inna partia ${backupLabel(otherBackup)}`));
       body.append(orderBadge(state, null, { showStatusText: true }));
       const actions = createElement("div", "lab-alert-actions");

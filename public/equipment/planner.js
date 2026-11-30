@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=42";
-import { copyDialog } from "./plan-copy.js?v=42";
-import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=42";
+import { activityLabel, searchText } from "./model.js?v=43-r2";
+import { copyDialog } from "./plan-copy.js?v=43-r2";
+import { calendarDate, initialYear, monthlyNames, planCounts, validYear } from "./plan-model.js?v=43-r2";
 
 const get = id => document.getElementById("plan-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });
@@ -34,6 +34,7 @@ export function annualPlanner(api) {
   let month = Number(calendarDate().slice(5, 7));
   let equipment = {};
   let equipmentReady = false;
+  let equipmentRevision;
   let snapshot, entries, operation, dialogState, pickerDevice;
   let dirty = false;
   let busy = false;
@@ -75,7 +76,8 @@ export function annualPlanner(api) {
 
   function visibleEntries() {
     const terms = entries ?? snapshot?.state.approved?.entries ?? snapshot?.state.draft?.entries ?? [];
-    return equipmentReady ? terms.filter(term => term.doneDate || Object.hasOwn(equipment, term.deviceId)) : terms;
+    const confirmed = equipmentReady && (snapshot?.registryRevision == null || equipmentRevision >= snapshot.registryRevision);
+    return confirmed ? terms.filter(term => term.doneDate || Object.hasOwn(equipment, term.deviceId)) : terms;
   }
 
   function renderButtons() {
@@ -441,9 +443,11 @@ export function annualPlanner(api) {
   });
 
   return {
-    show(nextEquipment) {
+    show(nextEquipment, revision) {
       equipment = nextEquipment;
       equipmentReady = true;
+      equipmentRevision = revision;
+      copy.refreshRegistry(revision);
       render();
       if (!picker.open) return;
       if (!pickerDevice) renderDevicePicker();
@@ -459,6 +463,7 @@ export function annualPlanner(api) {
       snapshot = entries = undefined;
       equipment = {};
       equipmentReady = false;
+      equipmentRevision = undefined;
       dirty = conflict = refreshFailed = sourceLoaded = false;
       if (picker.open) picker.close();
       if (dialog.open) dialog.close();
