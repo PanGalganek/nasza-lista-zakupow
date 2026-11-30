@@ -112,7 +112,7 @@ test("registry filters the LP choices but opens the whole selected product and p
   const picker = element("chemicalPosition");
   const products = () => element("chemicalListGrouped").children.filter(({ className }) => className.includes("lab-product"));
   assert.deepEqual(picker.options.slice(1).map(({ textContent }) => textContent), [
-    "LP 1 · II-2/26 · Wzorzec żelaza", "LP 2 · II-10 · Wzorzec żelaza",
+    "II-2 · Wzorzec żelaza", "II-10 · Wzorzec żelaza",
   ]);
   assert.equal(products().length, 0);
   const input = element("chemicalSearch");
@@ -121,19 +121,28 @@ test("registry filters the LP choices but opens the whole selected product and p
   assert.equal(picker.options.length, 2);
   choose(picker.options[1]);
   assert.equal(products().length, 1);
-  assert.equal(products()[0].children.filter(({ className }) => className.includes("lab-lot")).length, 2);
+  assert.equal(products()[0].find(({ className }) => className === "lab-product-name").textContent, "II-10 · Wzorzec żelaza");
+  const lots = () => products()[0].children.filter(({ className }) => className.includes("lab-lot"));
+  assert.deepEqual(lots().map((lot) => lot.children[0].children[0].textContent), ["II-10/26", "II-10/27"]);
+  assert.equal(lots()[1].children[0].children[1].textContent, "Numer partii producenta: LOT-B");
   input.value = "LP 1";
   input.dispatchEvent(new Event("input"));
   assert.ok(picker.options[1].disabled);
-  assert.match(picker.options[2].textContent, /^LP 1/);
+  assert.equal(picker.options[1].textContent, "II-10 · Wzorzec żelaza");
+  assert.equal(picker.options[2].textContent, "II-2 · Wzorzec żelaza");
   assert.equal(products()[0].children.filter(({ className }) => className.includes("lab-lot")).length, 2);
   refresh([third, second, first]);
   assert.equal(products().length, 1);
   choose(picker.options[2]);
-  assert.equal(products()[0].children.filter(({ className }) => className.includes("lab-lot")).length, 1);
+  assert.equal(lots().length, 1);
+  assert.equal(products()[0].find(({ className }) => className === "lab-product-name").textContent, "II-2 · Wzorzec żelaza");
+  input.value = "II-2/26";
+  input.dispatchEvent(new Event("input"));
+  assert.equal(picker.options.length, 2);
+  assert.equal(picker.options[1].value, picker.value);
   element("clearChemicalPosition").dispatchEvent(new Event("click"));
   assert.equal(products().length, 0);
-  assert.equal(input.value, "LP 1");
+  assert.equal(input.value, "II-2/26");
 });
 
 test("editing preserves the document category after switching tabs", async (t) => {

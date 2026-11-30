@@ -1,11 +1,10 @@
-import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=43-r2";
-import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=43-r2";
-import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=43-r2";
-import { productId, requireInventoryConnection } from "./inventory-store.js?v=43-r2";
-import { availability } from "./inventory-history.js?v=43-r2";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=43-r2";
-import { renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=43-r2";
-import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=43-r2";
+import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=44";
+import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=44";
+import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=44";
+import { productId, requireInventoryConnection } from "./inventory-store.js?v=44";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=44";
+import { expiryDaysLabel, renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=44";
+import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=44";
 
 export function createChemicalsModule({ db, firestore, registerSnapshot, reportListenerError, inventory, navigation }) {
   const { addDoc, collection, doc, onSnapshot, orderBy, query, updateDoc, writeBatch } = firestore;
@@ -385,16 +384,13 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
     return form;
   }
 
-  function earliestExpiry(group) {
-    return group.items.map((item) => String(item.expiry || "")).filter(Boolean).sort()[0] || "9999-12-31";
+  function productLabel(group) {
+    const designation = group.items.some((item) => item.group) ? group.prefix.trim() : "";
+    return [designation, group.name].filter(Boolean).join(" · ");
   }
 
   function positionOption(group) {
-    const number = group.items.length === 1 ? group.items[0].group : group.prefix;
-    return {
-      value: encodeURIComponent(group.key),
-      label: [`LP ${group.lp}`, number, group.name].filter(Boolean).join(" · "),
-    };
+    return { value: encodeURIComponent(group.key), label: productLabel(group) };
   }
 
   function render(refreshWarnings = true, requestedPosition) {
@@ -409,6 +405,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
     const textQuery = searchedLp ? searchQuery.replace(searchedLp[0], " ").trim() : searchQuery;
     const categoryItems = activeItems.filter((item) => chemicalCategory(item) === category);
     const threshold = category === "Odczynniki" ? 70 : 40;
+    const today = parseLocalDate(warsawDate());
     const statusFilter = byId("chemicalStatusFilter").value;
     const sortMode = byId("chemicalSort").value;
     const lpByItem = chemicalRegistryNumbers(activeItems);
@@ -420,7 +417,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       if (textQuery && !matchesInventorySearch(textQuery, item.name, item.group, item.usage, item.lotNumber, `LP ${lpByItem.get(item.id)}`,
         item.producer, item.formula, item.cas, ...(inventory?.searchContext(item) || []))) return false;
       const expiryDate = item.expiry ? parseLocalDate(item.expiry) : null;
-      const days = expiryDate ? calculateCalendarDays(new Date(), expiryDate) : null;
+      const days = calculateCalendarDays(today, expiryDate);
       if (statusFilter === "attention") return days !== null && days <= threshold;
       if (statusFilter === "ordered") return inventory ? inventory.orderStatus(item).state === "ordered" : item.ordered === true;
       if (statusFilter === "expired") return days !== null && days < 0;
@@ -438,7 +435,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       || groups.find((group) => group.key === selection.key));
     if (selectedGroup) selection.key = selectedGroup.key;
     setPositionOptions(byId("chemicalPosition"), matchingGroups.map(positionOption),
-      selectedGroup ? positionOption(selectedGroup) : null, "Wybierz pozycję");
+      selectedGroup ? positionOption(selectedGroup) : null, "Wybierz pozycję", "");
     byId("clearChemicalPosition").disabled = !selectedGroup;
     if (selectedGroup) {
       const group = selectedGroup;
@@ -450,41 +447,26 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
         if (card.open) collapsed.delete(group.key);
         else collapsed.add(group.key);
       });
-      const primary = group.items[0];
       const summary = createElement("summary", "lab-product-summary");
-      const name = createElement("span", "lab-product-name");
-      name.append(createElement("span", "lab-chip", `LP ${lpByItem.get(primary.id)}`), createElement("span", "", group.name));
-      const sub = createElement("span", "lab-product-summary-info");
-      const expiry = earliestExpiry(group);
-      const identifiers = [group.items.length === 1 ? primary.group : group.prefix, expiry === "9999-12-31" ? "Brak terminu" : `Ważność: ${formatPolishDate(expiry)}`];
-      if (group.items.length > 1) identifiers.push(`${group.items.length} partie`);
-      sub.append(createElement("span", "", identifiers.filter(Boolean).join(" · ")));
-      if (expiry < formatLocalDate()) sub.append(createElement("span", "text-red-700 font-semibold", "Po terminie"));
-      const productIds = [...new Set(group.items.map(productId))];
-      if (inventory) {
-        if (!inventory.ready()) sub.append(createElement("span", "", "Wczytywanie stanu…"));
-        else if (group.items.length === 1) sub.append(showStock(inventory.withStock(primary), { compact: true }));
-        else if (productIds.length === 1) {
-          const total = availability(inventory.lotsFor(productIds[0]));
-          sub.append(createElement("span", "", total === "—" ? "Zapas w szczegółach partii" : `Dostępny zapas ${total}`));
-        }
-      }
-      summary.append(name, sub);
+      const label = productLabel(group);
+      summary.append(createElement("span", "lab-product-name", label));
       card.append(summary);
-      const controls = createElement("div", "lab-actions");
+      const controls = createElement("div", "lab-actions lab-product-actions");
       controls.append(createButton("Nowa partia", `Dodaj nową pozycję do ${group.name}`, () => openNewLot(group), "lab-button lab-button-primary"));
+      if (inventory) controls.append(createButton("Dane do zamówienia", `Dane do zamówienia: ${label}`,
+        () => inventory.openOrderData(group.items, label), "lab-button"));
       card.append(controls);
-      if (inventory) card.append(inventory.orderData(group.items));
 
       group.items.forEach((item) => {
         const expiryDate = item.expiry ? parseLocalDate(item.expiry) : null;
-        const days = expiryDate ? calculateCalendarDays(new Date(), expiryDate) : null;
+        const days = calculateCalendarDays(today, expiryDate);
         const color = days !== null && days < 0 ? "text-red-700 font-semibold"
-          : days !== null && days <= (chemicalCategory(item) === "Odczynniki" ? 70 : 40) ? "text-amber-800 font-semibold" : "lab-muted";
+          : days !== null && days <= threshold ? "text-amber-800 font-semibold" : "lab-muted";
         const state = inventory?.orderStatus(item);
         const row = createElement("div", `${(state ? state.state === "ordered" : item.ordered) ? "ordered-row " : ""}lab-lot`);
         const info = createElement("div", "lab-lot-info");
-        info.append(createElement("strong", "", item.lotNumber ? `Partia ${item.lotNumber}` : item.group || "Partia bez numeru"));
+        info.append(createElement("strong", "", item.group || "Partia bez oznaczenia"));
+        if (item.lotNumber) info.append(createElement("span", "lab-muted", `Numer partii producenta: ${item.lotNumber}`));
         if (item.id === highlightedLot) {
           row.classList.add("lab-lot-highlighted");
           row.tabIndex = -1;
@@ -501,10 +483,10 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
           }
         }
         const expiryLine = createElement("span", color);
-        expiryLine.append(document.createTextNode("Ważność: "), createElement("span", "", formatPolishDate(item.expiry)));
-        if (days !== null) expiryLine.append(document.createTextNode(days < 0 ? " · po terminie" : ` · ${days} dni`));
+        expiryLine.append(document.createTextNode("Ważność: "), createElement("span", "", formatPolishDate(item.expiry, "brak terminu")));
+        if (days !== null) expiryLine.append(document.createTextNode(` · ${expiryDaysLabel(days)}`));
         info.append(expiryLine);
-        if (item.usage) info.append(createElement("span", "lab-muted", item.usage));
+        if (item.usage) info.append(createElement("span", "lab-muted", `Rodzaj sprawdzenia: ${item.usage}`));
         if (inventory) info.append(inventory.ready() ? showStock(inventory.withStock(item)) : createElement("span", "", "Wczytywanie stanu…"));
         const actions = createElement("div", "lab-lot-actions");
         const orderLabel = item.ordered ? "Cofnij oznaczenie zamówienia" : "Oznacz jako zamówione";
