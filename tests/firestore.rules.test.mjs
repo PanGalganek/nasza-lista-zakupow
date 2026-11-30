@@ -9,8 +9,10 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
+  getDocFromServer,
   getDocs,
   setDoc,
   updateDoc,
@@ -19,6 +21,8 @@ import {
 } from "firebase/firestore";
 import { createInventoryStore } from "../public/modules/inventory-store.js";
 import { indexOrderCatalog } from "../public/modules/inventory-items.js";
+import { orderDefaults } from "../public/modules/inventory-orders.js";
+import { createOrderDocx } from "../public/modules/inventory-docx.js";
 import { quantity } from "../public/modules/inventory-quantity.js";
 import { createWaterStore } from "../public/modules/water-store.js";
 import { waterAnnualId, waterCompleted, waterPlan } from "../public/modules/water-plan.js";
@@ -306,7 +310,7 @@ test("optional purchasing data is validated and stays on the root when receiving
 test("shared purchasing data is validated, preserved on receipts and protected from concurrent edits", async () => {
   const db = testEnvironment.authenticatedContext(allowedUid).firestore();
   const other = testEnvironment.authenticatedContext(allowedUid).firestore();
-  const firestore = { collection, doc, runTransaction, serverTimestamp };
+  const firestore = { collection, doc, getDocFromServer, runTransaction, serverTimestamp };
   const store = createInventoryStore(db, firestore), second = createInventoryStore(other, firestore);
   const root = doc(db, "odczynniki", "a");
   const sibling = doc(db, "odczynniki", "b");
@@ -326,24 +330,115 @@ test("shared purchasing data is validated, preserved on receipts and protected f
   assert.equal(result.filter((row) => row.status === "fulfilled").length, 1);
   assert.ok(result.some((row) => row.status === "rejected" && /innym oknie/.test(row.reason.message)));
   const shared = (await getDoc(root)).data().orderProfiles.common;
+  assert.equal(shared.revision,1);
   assert.equal((await catalog()).byLot.get("b").profile.description, shared.description);
   assert.deepEqual((await getDoc(sibling)).data(), legacy);
-  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, packages: 0 } }));
-  await assertFails(updateDoc(root, { "orderProfiles.extra": profile }));
-  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, packaging: { amount: 1, unit: "gal" } } }));
-  await assertFails(updateDoc(root, { "orderProfiles.common": { ...profile, description: "x".repeat(4001) } }));
+  const advance = { ...shared, revision: 2 };
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...advance, packages: 0 } }));
+  await assertFails(updateDoc(root, { "orderProfiles.extra": advance }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...advance, packaging: { amount: 1, unit: "gal" } } }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...advance, description: "x".repeat(4001) } }));
   const unapproved = testEnvironment.unauthenticatedContext().firestore();
-  await assertFails(updateDoc(doc(unapproved, "odczynniki", "a"), { "orderProfiles.common": profile }));
+  await assertFails(updateDoc(doc(unapproved, "odczynniki", "a"), { "orderProfiles.common": advance }));
   const received = { ...fields, group: "II-2/3", lotNumber: "NOWA", productId: "a", timestamp: 3 };
   await store.receive([{ fields: received, initial: fields.packageAmount }], "shared-order-receipt");
   const { anchor } = (await getDoc(store.ref("events", "shared-order-receipt"))).data();
   const fresh = doc(db, "odczynniki", anchor);
   assert.deepEqual((await getDoc(fresh)).data(), received);
-  await assertFails(updateDoc(fresh, { "orderProfiles.common": profile }));
+  await assertFails(updateDoc(fresh, { "orderProfiles.common": { ...profile, revision: 1 } }));
   const inherited = (await catalog()).byLot.get(anchor);
   assert.equal(inherited.key, entry.key);
   assert.deepEqual(inherited.profile, shared);
-  await assertSucceeds(updateDoc(root, { expiry: "2028-03-02" }));
+  await assertFails(setDoc(doc(other, "odczynniki", "a"), fields));
+  await assertFails(updateDoc(root, { orderProfiles: deleteField() }));
+  await assertFails(updateDoc(root, { orderProfiles: {} }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": deleteField() }));
+  await assertFails(updateDoc(root, { "orderProfiles.common.description": "Zapis bez nowej rewizji" }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...shared, revision: 3 } }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": advance, expiry: "2028-11-01" }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { revision: 2, separate: true } }));
+  const beforeClear = (await catalog()).byLot.get("a");
+  await store.saveOrderProfile(beforeClear, { description: "", packaging: null, packages: 1 });
+  const cleared = { description: "", packaging: null, packages: 1, revision: 2 };
+  assert.deepEqual((await getDoc(root)).data().orderProfiles.common,cleared);
+  await assertFails(setDoc(root, { ...fields, productId: "a", orderProfiles: { common: shared } }));
+  await assertFails(setDoc(root, { ...fields, productId: "a", orderProfiles: { common: { ...shared, revision: 2 } } }));
+  await assertSucceeds(updateDoc(doc(other, "odczynniki", "a"), { expiry: "2028-03-02", lotNumber: "POPRAWIONA",
+    orderDescription: "Stare pole edytowane przez v42", orderPackages: 5 }));
+  assert.deepEqual((await getDoc(root)).data().orderProfiles.common,cleared);
+});
+
+test("an existing unversioned profile survives old writes and can start its first revision", async () => {
+  const db = testEnvironment.authenticatedContext(allowedUid).firestore();
+  const root = doc(db, "odczynniki", "existing-purchase");
+  const fields = { name: "Wzorzec", group: "II-2/1", usage: "Okresowy", received: "", expiry: "", timestamp: 1, ordered: false };
+  const profile = { description: "Poprzednio zapisany opis", packaging: null, packages: 3, separate: true };
+  await testEnvironment.withSecurityRulesDisabled((context) =>
+    setDoc(doc(context.firestore(), "odczynniki", root.id), { ...fields, orderProfiles: { periodic: profile } }));
+  await assertSucceeds(updateDoc(root, { expiry: "2028-01-10" }));
+  await assertFails(updateDoc(root, { "orderProfiles.periodic": { revision: 1, description: "", packaging: null, packages: 1 } }));
+  const data = (await getDoc(root)).data();
+  const entry = indexOrderCatalog([{ ...data, id: root.id }]).byLot.get(root.id);
+  const store = createInventoryStore(db, { collection, doc, runTransaction, serverTimestamp });
+  await store.saveOrderProfile(entry, { ...profile, description: "Korekta opisu" });
+  const periodic = { ...profile, description: "Korekta opisu", revision: 1 };
+  const regular = { description: "B".repeat(4000), packaging: { amount: quantity("100","ml"),unit: "ml" }, packages: 6, revision: 1 };
+  const common = { description: "C".repeat(4000), packaging: null, packages: 1, revision: 1 };
+  await assertSucceeds(updateDoc(root, { "orderProfiles.regular": regular }));
+  await assertSucceeds(updateDoc(root, { "orderProfiles.common": common }));
+  await assertFails(updateDoc(root, { orderProfiles: { periodic } }));
+  await assertFails(updateDoc(root, { "orderProfiles.common": { ...common, revision: 2 }, "orderProfiles.regular": { ...regular, revision: 2 } }));
+  await assertSucceeds(updateDoc(root, { "orderProfiles.periodic": { ...periodic, description: "O".repeat(4000), revision: 2 } }));
+  await assertSucceeds(updateDoc(root, { lotNumber: "NUMER", expiry: "2028-01-11" }));
+  assert.deepEqual((await getDoc(root)).data().orderProfiles, { common, regular, periodic: { ...periodic, description: "O".repeat(4000), revision: 2 } });
+});
+
+test("emergency rules freeze shared profiles while orders and stock continue, and normal edits can resume", async () => {
+  const db = testEnvironment.authenticatedContext(allowedUid).firestore();
+  const store = createInventoryStore(db, { collection, doc, getDocFromServer, runTransaction, serverTimestamp });
+  const root = doc(db, "odczynniki", "emergency");
+  const amount = quantity("100", "ml");
+  const fields = { name: "Wzorzec", group: "II-9/1", usage: "", received: "", expiry: "2028-11-01", timestamp: 1, ordered: false,
+    packageAmount: amount, packageUnit: "ml", orderDescription: "Starsza specyfikacja" };
+  await setDoc(root,fields);
+  const entry = async () => indexOrderCatalog([{ ...(await getDoc(root)).data(), id: root.id }]).byLot.get(root.id);
+  const profile = { description: "Aktualna specyfikacja SO₄²⁻", packaging: { amount, unit: "ml" }, packages: 2 };
+  await store.saveOrderProfile(await entry(),profile);
+  const switchLine = "return true; // order-profile-emergency-switch";
+  const rules = await readFile(new URL("../firestore.rules", import.meta.url),"utf8");
+  assert.equal(rules.split(switchLine).length,2);
+  const emergency = await initializeTestEnvironment({ projectId, firestore: {
+    rules: rules.replace(switchLine,"return false; // order-profile-emergency-switch"),
+  } });
+  try {
+    await assert.rejects(store.saveOrderProfile(await entry(), { ...profile, packages: 3 }), /niedostępny/);
+    await assertFails(updateDoc(root, { "orderProfiles.common.revision": 2 }));
+    await assertFails(setDoc(root,fields));
+    await assertFails(setDoc(doc(db,"odczynniki","new-with-profile"),{ ...fields, orderProfiles: { common: { ...profile, revision: 1 } } }));
+    await assertSucceeds(updateDoc(root,{ lotNumber: "KOREKTA", expiry: "2028-12-01" }));
+    const { orderDescription, ...lotFields } = fields;
+    await store.receive([{ fields: { ...lotFields, productId: root.id, group: "II-9/2",
+      lotNumber: "DOSTAWA", timestamp: 2 }, initial: amount }], "emergency-receipt");
+    const { anchor } = (await getDoc(store.ref("events","emergency-receipt"))).data();
+    await store.withdraw([{ lotId: anchor, productId: root.id, quantity: quantity("10","ml"), unit: "ml" }],{ id: "emergency-withdrawal" });
+    assert.equal((await getDoc(store.ref("stock",anchor))).data().balance,quantity("90","ml"));
+    const { description, size, unit, count } = orderDefaults(await entry());
+    assert.equal(description,profile.description);
+    const line = { productId: root.id, lotId: root.id, name: description, expiry: "2028-12-01", standardKind: "",
+      amount: `${count} × ${size} ${unit}`, notes: "" };
+    const word = Buffer.from(await createOrderDocx([line], "30.11.2026", "B. Joachim").arrayBuffer()).toString("utf8");
+    assert.match(word,/Aktualna specyfikacja SO₄²⁻/);
+    assert.ok(!word.includes(orderDescription));
+    await assertSucceeds(setDoc(store.ref("orders","emergency-order"),{ date: "2026-11-30", requester: "B. Joachim",
+      lines: [line], status: "generated", createdAt: serverTimestamp() }));
+  } finally {
+    const normal = await initializeTestEnvironment({ projectId, firestore: { rules } });
+    await normal.cleanup();
+    await emergency.cleanup();
+  }
+  assert.deepEqual((await entry()).profile,{ ...profile, revision: 1 });
+  await store.saveOrderProfile(await entry(),{ ...profile, packages: 3 });
+  assert.deepEqual((await entry()).profile,{ ...profile, packages: 3, revision: 2 });
 });
 
 test("invalid edits are rejected without corrupting an existing chemical", async () => {

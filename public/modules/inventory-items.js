@@ -1,5 +1,5 @@
-import { chemicalCategory, formatPolishDate } from "../utils.js?v=43";
-import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=43";
+import { chemicalCategory, formatPolishDate } from "../utils.js?v=43-r1";
+import { formatQuantity, normalizeInventorySearch, units } from "./inventory-quantity.js?v=43-r1";
 
 export function standardKind(item) {
   if (chemicalCategory(item) === "Odczynniki") return "";
@@ -108,7 +108,7 @@ export function orderProfileVersion(entry) {
     }),
     Object.keys(lot.orderProfiles || {}).sort().map((slot) => {
       const profile = lot.orderProfiles[slot];
-      return [slot, profile.description, profile.packaging && purchaseKey("packaging", profile.packaging), profile.packages, profile.separate];
+      return [slot, profile.description, profile.packaging && purchaseKey("packaging", profile.packaging), profile.packages, profile.separate, profile.revision];
     }),
   ]));
 }

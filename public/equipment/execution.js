@@ -1,6 +1,6 @@
-import { activityLabel, searchText } from "./model.js?v=43";
-import { calendarDate, monthlyNames } from "./plan-model.js?v=43";
-import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=43";
+import { activityLabel, searchText } from "./model.js?v=43-r1";
+import { calendarDate, monthlyNames } from "./plan-model.js?v=43-r1";
+import { currentPeriod, deadlineWarnings, executionCounts, executionTiming, isOverdue } from "./execution-model.js?v=43-r1";
 
 const get = id => document.getElementById("exec-" + id);
 const collator = new Intl.Collator("pl", { numeric: true });

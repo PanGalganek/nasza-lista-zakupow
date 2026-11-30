@@ -1,7 +1,7 @@
-import { parseLocalDate } from "../utils.js?v=43";
-import { warsawDate } from "./inventory-alerts.js?v=43";
-import { outgoingAmount } from "./inventory-history.js?v=43";
-import { units, validLots } from "./inventory-quantity.js?v=43";
+import { parseLocalDate } from "../utils.js?v=43-r1";
+import { warsawDate } from "./inventory-alerts.js?v=43-r1";
+import { outgoingAmount } from "./inventory-history.js?v=43-r1";
+import { units, validLots } from "./inventory-quantity.js?v=43-r1";
 
 const dayMs = 86_400_000;
 const dayNumber = (date) => Date.parse(date) / dayMs;

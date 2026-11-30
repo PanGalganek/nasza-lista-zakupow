@@ -1,9 +1,9 @@
-import { formatLocalDate, formatPolishDate } from "../utils.js?v=43";
-import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=43";
-import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=43";
-import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=43";
-import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=43";
-import { icon } from "./icons.js?v=43";
+import { formatLocalDate, formatPolishDate } from "../utils.js?v=43-r1";
+import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=43-r1";
+import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=43-r1";
+import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=43-r1";
+import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=43-r1";
+import { icon } from "./icons.js?v=43-r1";
 
 const textValue = (value) => typeof value === "string";
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -350,7 +350,7 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
       };
       row.append(saveButton("Zapisz dane do zamówienia", async () => {
         const name = description.value.trim();
-        const packages = Number(count.value);
+        const packages = Number(count.value || (entry.conflicts.includes("packages") ? 0 : 1));
         if (!Number.isInteger(packages) || packages < 1 || packages > 10000) throw new Error("Podaj liczbę opakowań od 1 do 10 000.");
         if (entry.conflicts.includes("description") && !name) throw new Error("Wskaż prawidłowy opis zamówieniowy.");
         const packaging = size.value.trim() || unit.value ? { amount: quantity(size.value, unit.value), unit: unit.value } : null;

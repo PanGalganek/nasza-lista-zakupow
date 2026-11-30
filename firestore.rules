@@ -50,21 +50,46 @@ service cloud.firestore {
     }
 
     function validSharedOrderProfile(value) {
-      return value is map && value.keys().hasOnly(['description', 'packaging', 'packages', 'separate'])
+      return value is map && value.keys().hasOnly(['description', 'packaging', 'packages', 'separate', 'revision'])
+        && value.revision is int && value.revision > 0 && value.revision <= 9007199254740991
         && (!('separate' in value) || value.separate == true)
         && (value.keys().hasAll(['description', 'packaging', 'packages'])
           ? value.description is string && value.description.size() <= 4000 && validOrderPackaging(value.packaging)
             && value.packages is int && value.packages >= 1 && value.packages <= 10000
-          : value.keys().hasOnly(['separate']) && value.separate == true);
+          : value.keys().hasOnly(['separate', 'revision']) && value.separate == true);
     }
 
-    function validSharedOrderProfiles(data, id) {
-      return !('orderProfiles' in data) || (data.get('productId', id) == id && data.orderProfiles is map
+    function validSharedOrderOwner(data, id) {
+      return data.get('productId', id) == id && data.orderProfiles is map
         && data.orderProfiles.keys().hasOnly(['common', 'periodic', 'regular'])
-        && (data.get('category', 'Wzorce') != 'Odczynniki' || data.orderProfiles.keys().hasOnly(['common']))
-        && (!('common' in data.orderProfiles) || validSharedOrderProfile(data.orderProfiles.common))
-        && (!('periodic' in data.orderProfiles) || validSharedOrderProfile(data.orderProfiles.periodic))
-        && (!('regular' in data.orderProfiles) || validSharedOrderProfile(data.orderProfiles.regular)));
+        && (data.get('category', 'Wzorce') != 'Odczynniki' || data.orderProfiles.keys().hasOnly(['common']));
+    }
+
+    function sharedOrderProfileWritesEnabled() {
+      return true; // order-profile-emergency-switch
+    }
+
+    function advancesSharedOrderProfile(previous, next) {
+      return next.get('revision', 0) == previous.get('revision', 0) + 1
+        && (!('description' in previous) || 'description' in next)
+        && (!previous.get('separate', false) || next.get('separate', false))
+        && validSharedOrderProfile(next);
+    }
+
+    function changesOneSharedOrderProfile(before, after) {
+      let changed = after.diff(before).affectedKeys();
+      return changed.size() == 1
+        && (('common' in changed && advancesSharedOrderProfile(before.get('common', {}), after.get('common', {})))
+          || ('periodic' in changed && advancesSharedOrderProfile(before.get('periodic', {}), after.get('periodic', {})))
+          || ('regular' in changed && advancesSharedOrderProfile(before.get('regular', {}), after.get('regular', {}))));
+    }
+
+    function preservesSharedOrderProfiles(before, after, id) {
+      let changed = after.diff(before).affectedKeys();
+      return !changed.hasAny(['orderProfiles'])
+        ? (!changed.hasAny(['category', 'productId']) || !('orderProfiles' in after) || validSharedOrderOwner(after, id))
+        : (sharedOrderProfileWritesEnabled() && 'orderProfiles' in after && changed.hasOnly(['orderProfiles'])
+          && validSharedOrderOwner(after, id) && changesOneSharedOrderProfile(before.get('orderProfiles', {}), after.orderProfiles));
     }
 
     function optionalText(data, key, limit) {
@@ -384,11 +409,12 @@ service cloud.firestore {
 
     match /odczynniki/{documentId} {
       allow read: if activeUser();
-      allow create: if activeUser() && validChemical(request.resource.data) && validSharedOrderProfiles(request.resource.data, documentId)
+      allow create: if activeUser() && validChemical(request.resource.data) && !('orderProfiles' in request.resource.data)
         && (request.resource.data.get('productId', documentId) == documentId
           || (!request.resource.data.keys().hasAny(['orderDescription', 'orderPackaging'])
             && isProductRoot(request.resource.data.productId, request.resource.data)));
-      allow update: if activeUser() && validChemical(request.resource.data) && validSharedOrderProfiles(request.resource.data, documentId)
+      allow update: if activeUser() && preservesSharedOrderProfiles(resource.data, request.resource.data, documentId)
+        && validChemical(request.resource.data)
         && (request.resource.data.get('productId', documentId) == documentId
           || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['orderDescription', 'orderPackaging']))
         && (resource.data.get('productId', documentId) == request.resource.data.get('productId', documentId)

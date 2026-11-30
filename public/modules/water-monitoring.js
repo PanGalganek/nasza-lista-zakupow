@@ -1,13 +1,13 @@
-import { formatPolishDate } from "../utils.js?v=43";
-import { warsawDate } from "./inventory-alerts.js?v=43";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=43";
-import { button, details, field, input } from "./inventory-ui.js?v=43";
-import { byId, createElement, notify, setPositionOptions } from "./ui.js?v=43";
-import { createWaterStore } from "./water-store.js?v=43";
+import { formatPolishDate } from "../utils.js?v=43-r1";
+import { warsawDate } from "./inventory-alerts.js?v=43-r1";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=43-r1";
+import { button, details, field, input } from "./inventory-ui.js?v=43-r1";
+import { byId, createElement, notify, setPositionOptions } from "./ui.js?v=43-r1";
+import { createWaterStore } from "./water-store.js?v=43-r1";
 import {
   firstWaterYear, waterAnnualId, waterCategory, waterCompleted, waterMeasurementTarget,
   waterPlan, waterSamplingLabel, waterUsesMeasurements,
-} from "./water-plan.js?v=43";
+} from "./water-plan.js?v=43-r1";
 
 const categories = {
   Archiwalna: "Próbki archiwalne",
