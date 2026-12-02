@@ -1,8 +1,8 @@
-import { calculateCalendarDays, formatPolishDate, parseLocalDate } from "../utils.js?v=49";
-import { createButton, createElement } from "./ui.js?v=49";
-import { compatibleUnits, formatQuantity, stockLevel, units } from "./inventory-quantity.js?v=49";
-import { indexOrderCatalog, legacyCatalogKey, orderStatus, standardKind } from "./inventory-items.js?v=49";
-import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=49";
+import { calculateCalendarDays, formatPolishDate, parseLocalDate } from "../utils.js?v=50";
+import { createButton, createElement } from "./ui.js?v=50";
+import { compatibleUnits, formatQuantity, stockLevel, units } from "./inventory-quantity.js?v=50";
+import { indexOrderCatalog, legacyCatalogKey, orderStatus, standardKind } from "./inventory-items.js?v=50";
+import { batchLabel, button, details, orderBadge } from "./inventory-ui.js?v=50";
 
 const categories = [
   ["expired", "Przekroczony termin ważności"],

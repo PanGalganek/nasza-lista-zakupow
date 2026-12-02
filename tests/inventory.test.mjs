@@ -167,6 +167,25 @@ test("125 determinations calculates 12.5 g without changing inventory", () => {
   assert.equal(result.solutions[0].recipeVersion, 1);
 });
 
+test("the total determination count keeps the legacy quantities and rounding for every ingredient", () => {
+  const recipe = { id: "solution", name: "Roztwór", version: 2, baseVolume: 100,
+    ingredients: [{ productId: "trace", name: "Ślad", unit: "mg", quantity: 150 }] };
+  const usage = [
+    { target: "product", key: "solid", name: "Składnik stały", unit: "g", quantity: quantity("0.1", "g") },
+    { target: "product", key: "liquid", name: "Składnik ciekły", unit: "ml", quantity: quantity("2.5", "ml") },
+    { target: "recipe", key: recipe.id, unit: "µl", quantity: quantity("1000", "µl") },
+  ];
+  const calculate = (count) => calculateTheory(usage, new Map([[recipe.id, recipe]]), count);
+  const result = calculate(26);
+  assert.deepEqual(result, calculate([20, 1, 2, 1, 2].reduce((sum, value) => sum + value, 0)));
+  assert.deepEqual(result.commercial.map(({ quantity }) => quantity), [2_600_000, 65_000_000, 39]);
+  assert.equal(result.solutions[0].quantity, quantity("26", "ml"));
+  assert.deepEqual(calculate(1).commercial.map(({ quantity }) => quantity), [100_000, 2_500_000, 2]);
+  assert.deepEqual(calculate(125).commercial.map(({ quantity }) => quantity), [12_500_000, 312_500_000, 188]);
+  assert.equal(calculateTheory([usage[0]], new Map(), 1_000_000).commercial[0].quantity, 100_000_000_000);
+  for (const invalid of [NaN, 0, -1, 2.5, 1_000_001]) assert.throws(() => calculate(invalid), /od 1 do miliona/);
+});
+
 test("expiry and quantity warnings retain linked backup information", () => {
   const a = { id: "a", productId: "p", name: "A", expiry: "2026-11-23", stock: { initial: 500, balance: 125, status: "active", unit: "g" } };
   const b = { id: "b", productId: "p", name: "A", expiry: "2027-10-01", stock: { initial: 500, balance: 500, status: "active", unit: "g" } };
@@ -450,4 +469,22 @@ test("statistics separate dimensions and distinguish unknown stock, missing theo
   assert.equal(statisticsQuantity(24_500_000n, "masa"), "24,5 g");
   assert.equal(statisticsQuantity(450n, "masa"), "0,45 mg");
   assert.equal(statisticsQuantity(990_000_000n, "objętość"), "990 ml");
+});
+
+test("statistics aggregate legacy and total-only records without affecting actual stock or withdrawals", () => {
+  const today = "2026-04-15";
+  const events = [
+    statisticsEvent("start", "2026-04-01T10:00Z", "receipt", "lot", 0, 100_000_000),
+    statisticsEvent("use", "2026-04-02T10:00Z", "withdrawal", "lot", 100_000_000, 90_000_000),
+  ];
+  const old = { date: "2026-04-02", methodId: "method", count: 26, counts: [20, 1, 2, 1, 2],
+    commercial: [{ productId: "product", unit: "g", quantity: 2_600_000 }] };
+  const newer = { ...old, date: "2026-04-03", counts: [26, 0, 0, 0, 0] };
+  const { groups: [mass] } = productStatistics({ lots: [
+    { id: "lot", stock: { status: "active", initial: 100_000_000, balance: 90_000_000, unit: "g" } },
+  ], events, calculations: [old, newer], matches: (id) => id === "product", range: statisticsRange("3", today), today });
+  assert.equal(mass.theoretical, 5_200_000n);
+  assert.equal(mass.stock, 90_000_000n);
+  assert.equal(mass.outgoing, 10_000_000n);
+  assert.deepEqual(old.counts, [20, 1, 2, 1, 2]);
 });

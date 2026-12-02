@@ -69,6 +69,25 @@ test("unauthenticated and unlisted users cannot read application data", async ()
   }
 });
 
+test("theoretical calculations accept both count formats and cannot replace saved history", async () => {
+  const db = testEnvironment.authenticatedContext(allowedUid).firestore();
+  const calculation = { methodId: "method", methodName: "Metoda", date: "2026-12-01", count: 26,
+    solutions: [], commercial: [], createdAt: serverTimestamp() };
+  const old = doc(db, "magazyn_obliczenia", "legacy");
+  const newer = doc(db, "magazyn_obliczenia", "total");
+  const legacyCounts = [20, 1, 2, 1, 2];
+  const totalCounts = [26, 0, 0, 0, 0];
+  await assertSucceeds(setDoc(old, { ...calculation, counts: legacyCounts }));
+  await assertSucceeds(setDoc(newer, { ...calculation, counts: totalCounts }));
+  await assertFails(setDoc(old, { ...calculation, counts: totalCounts }));
+  await assertFails(deleteDoc(newer));
+  assert.deepEqual((await getDocFromServer(old)).data().counts, legacyCounts);
+  assert.deepEqual((await getDocFromServer(newer)).data().counts, totalCounts);
+  for (const [id, patch] of [["invalid-length", { counts: [26] }], ["invalid-count", { count: 1_000_001 }], ["invalid-date", { date: "" }]]) {
+    await assertFails(setDoc(doc(db, "magazyn_obliczenia", id), { ...calculation, counts: totalCounts, ...patch }));
+  }
+});
+
 test("an active listed user can create, edit, order, and archive without deleting a chemical", async () => {
   const database = testEnvironment.authenticatedContext(allowedUid).firestore();
   const reference = doc(database, "odczynniki", "valid");

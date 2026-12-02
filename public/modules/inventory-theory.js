@@ -1,7 +1,9 @@
-import { formatLocalDate } from "../utils.js?v=49";
-import { createElement, notify } from "./ui.js?v=49";
-import { compatibleUnits, formatQuantity, maxQuantity, quantity, units } from "./inventory-quantity.js?v=49";
-import { button, field, input, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=49";
+import { formatLocalDate } from "../utils.js?v=50";
+import { createElement, notify } from "./ui.js?v=50";
+import { compatibleUnits, formatQuantity, maxQuantity, quantity, units } from "./inventory-quantity.js?v=50";
+import { button, field, input, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=50";
+
+const maxDeterminations = 1_000_000;
 
 function theoreticalAmount(amount, multiplier, divisor = 1n) {
   const numerator = BigInt(amount) * multiplier;
@@ -11,7 +13,7 @@ function theoreticalAmount(amount, multiplier, divisor = 1n) {
 }
 
 export function calculateTheory(usage, recipes, count) {
-  if (!Number.isSafeInteger(count) || count < 1 || count > 1_000_000) throw new Error("Podaj od 1 do miliona oznaczeń.");
+  if (!Number.isSafeInteger(count) || count < 1 || count > maxDeterminations) throw new Error("Podaj od 1 do miliona oznaczeń.");
   const solutions = [];
   const commercial = [];
   for (const row of usage) {
@@ -92,43 +94,43 @@ export function mountInventoryTheory(inventory, { db, firestore, navigation }) {
         notify("Zapisano konfigurację.");
       }, configStatus));
       config.append(form, button("Dodaj składnik zużycia", () => add()), configStatus, actions);
-      const counts = ["Wykonane oznaczenia", "Próby ślepe", "Wzorce", "Odzyski", "Dodatkowe powtórzenia"];
       const prior = drafts.get(method.id);
-      const amounts = counts.map((label, index) => input(label, prior?.amounts[index] ?? (index ? 0 : ""), "number"));
-      const amountFields = createElement("div", "lab-fields");
-      amounts.forEach((value, index) => {
-        value.min = "0";
-        value.step = "1";
-        amountFields.append(field(counts[index], value));
-      });
-      box.append(amountFields, createElement("p", "lab-muted", "Doliczaj tylko pozycje, których nie uwzględniono w liczbie wykonanych oznaczeń."));
+      const countLabel = "Łączna liczba oznaczeń";
+      const amount = input("", prior?.amount, "number");
+      amount.min = "1";
+      amount.max = String(maxDeterminations);
+      amount.step = "1";
+      amount.required = true;
+      amount.inputMode = "numeric";
+      const hint = createElement("p", "lab-muted", "Uwzględnij wszystkie próbki, próby ślepe, wzorce, odzyski i powtórzenia o takim samym jednostkowym zużyciu odczynników.");
+      hint.id = "theory-count-hint";
+      amount.setAttribute("aria-describedby", hint.id);
+      box.append(field(countLabel, amount), hint);
       const date = input("Data oznaczeń", prior?.date || formatLocalDate(), "date");
       const result = createElement("div", "space-y-1");
       const status = createElement("p", "text-sm text-red-700");
-      let calculation;
-      const invalidate = () => { calculation = null; result.replaceChildren(); };
-      for (const field of [...amounts, date]) field.addEventListener("input", () => {
-        drafts.set(method.id, { amounts: amounts.map((input) => input.value), date: date.value });
-        invalidate();
+      for (const control of [amount, date]) control.addEventListener("input", () => {
+        drafts.set(method.id, { amount: amount.value, date: date.value });
+        result.replaceChildren();
+        status.textContent = "";
       });
       box.append(field("Data oznaczeń", date), saveButton("Oblicz", () => {
-        invalidate();
+        result.replaceChildren();
         if (!current.length) throw new Error("Najpierw zapisz recepturę zużycia metody.");
-        const values = amounts.map((input) => Number(input.value));
-        if (!date.value || values.some((value) => !Number.isSafeInteger(value) || value < 0)) throw new Error("Podaj prawidłową datę i liczby oznaczeń.");
-        const count = values.reduce((sum, value) => sum + value, 0);
+        if (!date.value) throw new Error("Podaj prawidłową datę oznaczeń.");
+        const count = amount.valueAsNumber;
         const summary = calculateTheory(current, recipes, count);
-        calculation = { methodId: method.id, methodName: method.name, date: date.value, count, counts: values, ...summary };
+        const calculation = { methodId: method.id, methodName: method.name, date: date.value, count, counts: [count, 0, 0, 0, 0], ...summary };
         result.append(createElement("p", "font-bold", `Liczba oznaczeń ${count}`));
         for (const row of summary.solutions) result.append(createElement("p", "text-sm", `Roztwór ${row.name} · ${formatQuantity(row.quantity, row.unit)}`));
         for (const row of summary.commercial) result.append(createElement("p", "text-sm", `Odczynnik ${row.name} · ${formatQuantity(row.quantity, row.unit)}`));
         const ref = doc(collection(db, "magazyn_obliczenia"));
-        result.append(saveButton("Zapisz wynik do statystyk", async () => {
-          if (!calculation) throw new Error("Oblicz zużycie.");
+        const save = saveButton("Zapisz wynik do statystyk", async () => {
           await setDoc(ref, { ...calculation, createdAt: serverTimestamp() });
-          result.lastElementChild.remove();
+          save.remove();
           status.textContent = "Zapisano wynik teoretyczny.";
-        }, status));
+        }, status);
+        result.append(save);
       }, status, { online: false }), result, status);
       content.replaceChildren(button("Zużycie na jedno oznaczenie", () => {
         navigation.show(config, "Zużycie na jedno oznaczenie", { onDismiss: () => {
