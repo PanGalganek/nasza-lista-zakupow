@@ -1,7 +1,7 @@
 import {
   waterAnnualId, waterCategory, waterDateInYear, waterMeasurementTarget, waterMonitoringTypes, waterPlan,
   waterProgramExecutions, waterProgramId, waterProgramSequence, waterProgramTargetLimit, waterUsesMeasurements,
-} from "./water-plan.js?v=47";
+} from "./water-plan.js?v=48";
 
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const changed = () => new Error("Kontrola zmieniła się na innym urządzeniu. Zamknij i otwórz pozycję ponownie.");

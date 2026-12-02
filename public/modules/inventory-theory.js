@@ -1,7 +1,7 @@
-import { formatLocalDate } from "../utils.js?v=47";
-import { createElement, notify } from "./ui.js?v=47";
-import { compatibleUnits, formatQuantity, maxQuantity, quantity, units } from "./inventory-quantity.js?v=47";
-import { button, field, input, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=47";
+import { formatLocalDate } from "../utils.js?v=48";
+import { createElement, notify } from "./ui.js?v=48";
+import { compatibleUnits, formatQuantity, maxQuantity, quantity, units } from "./inventory-quantity.js?v=48";
+import { button, field, input, panel, saveButton, select, unitSelect } from "./inventory-ui.js?v=48";
 
 function theoreticalAmount(amount, multiplier, divisor = 1n) {
   const numerator = BigInt(amount) * multiplier;

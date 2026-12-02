@@ -60,6 +60,7 @@ export function groupChemicalItems(items) {
 }
 
 export const chemicalCategory = (item) => item.category === "Odczynniki" ? "Odczynniki" : "Wzorce";
+export const chemicalProductLabel = (prefix, name) => [prefix.trim(), name].filter(Boolean).join(" · ");
 export const compareChemicalGroups = (a, b) =>
   a.prefix.localeCompare(b.prefix, "pl", { numeric: true, sensitivity: "base" }) || a.name.localeCompare(b.name, "pl", { sensitivity: "base" });
 
