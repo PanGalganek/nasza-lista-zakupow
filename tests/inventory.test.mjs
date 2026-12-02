@@ -5,7 +5,7 @@ import { allocateIngredients, groupRecipesByMethod, recipeIngredients, usedPrepa
 import { movementProductOptions, outgoingAmount } from "../public/modules/inventory-history.js";
 import { productStatistics, statisticsQuantity, statisticsRange } from "../public/modules/inventory-statistics-data.js";
 import { calculateTheory } from "../public/modules/inventory-theory.js";
-import { expiryDaysLabel, warningGroups, warsawDate } from "../public/modules/inventory-alerts.js";
+import { alertOrderStatus, classifyInventoryWarnings, expiryDaysLabel, warningGroups, warsawDate } from "../public/modules/inventory-alerts.js";
 import { createOrderDocx, orderColumns } from "../public/modules/inventory-docx.js";
 import { indexCatalog, indexOrderCatalog, legacyCatalogKey, lotOptions, orderStatus, readableLotNames, standardKind } from "../public/modules/inventory-items.js";
 import { orderDefaults, orderRequesters, suggestedOrderLot } from "../public/modules/inventory-orders.js";
@@ -168,8 +168,8 @@ test("125 determinations calculates 12.5 g without changing inventory", () => {
 });
 
 test("expiry and quantity warnings retain linked backup information", () => {
-  const a = { id: "a", productId: "p", name: "A", expiry: "2026-11-23", stock: { initial: 500, balance: 125, status: "active" } };
-  const b = { id: "b", productId: "p", name: "A", expiry: "2027-10-01", stock: { initial: 500, balance: 500, status: "active" } };
+  const a = { id: "a", productId: "p", name: "A", expiry: "2026-11-23", stock: { initial: 500, balance: 125, status: "active", unit: "g" } };
+  const b = { id: "b", productId: "p", name: "A", expiry: "2027-10-01", stock: { initial: 500, balance: 500, status: "active", unit: "g" } };
   const signals = warningGroups([a, b], 40, new Date(2026, 10, 25));
   assert.equal(signals.expired[0].backup.id, "b");
   assert.equal(signals.low[0].lot.id, "a");
@@ -178,6 +178,70 @@ test("expiry and quantity warnings retain linked backup information", () => {
   assert.equal(unknown.expired[0].possibleBackup.id, "b");
   assert.equal(unknown.expired[0].backup, undefined);
   assert.deepEqual([unknown.low.length, unknown.warning.length], [0, 0]);
+});
+
+test("alert tabs partition each cause once and keep retirement visible with orders and spare stock", () => {
+  const stock = (balance) => ({ initial: 100, balance, status: "active", unit: "ml" });
+  const date = new Date("2026-11-25T10:00:00Z");
+  const old = { id: "old", productId: "root", name: "Wzorzec", group: "II-1/1", expiry: "2026-11-24", stock: stock(20) };
+  const fresh = { ...old, id: "fresh", group: "II-1/2", expiry: "2027-04-01", stock: stock(100) };
+  const empty = { ...old, id: "empty", group: "II-1/3", expiry: "2027-04-01", stock: stock(0) };
+  const line = { lotId: old.id, productId: old.productId, expiry: old.expiry };
+  const groups = warningGroups([old, fresh, empty], 40, date);
+  const order = { status: "generated", date: "2026-11-22" };
+  const status = (lot) => alertOrderStatus([{ line, order, index: 0 }], lot);
+  const partition = classifyInventoryWarnings(groups, status);
+  const keys = (rows) => rows.map(({ category, lot }) => `${category}:${lot.id}`);
+  assert.deepEqual(keys(partition.review), ["expired:old", "low:empty"]);
+  assert.deepEqual(keys(partition.orders), ["low:old"]);
+  assert.deepEqual(keys(partition.spare), []);
+  assert.equal(new Set(Object.values(partition).flatMap(keys)).size, Object.values(groups).flat().length);
+  order.status = "ordered";
+  order.deliveries = { 0: { received: 1, complete: false } };
+  assert.equal(status(old).state, "ordered");
+  order.deliveries[0] = { received: 2, complete: true };
+  assert.equal(status(old).state, "idle");
+  assert.deepEqual(keys(classifyInventoryWarnings(groups, status).spare), ["low:old"]);
+  assert.deepEqual(keys(classifyInventoryWarnings(warningGroups([old, fresh], 40, date), status).review), ["expired:old"]);
+});
+
+test("orders suppress procurement alerts only for their current lot and distinguish O and B", () => {
+  const lot = { id: "a", name: "Wzorzec", category: "Wzorce", usage: "okresowy", expiry: "2027-01-15" };
+  const order = { status: "generated", date: "2026-11-22" };
+  const status = (fields, part = lot) => alertOrderStatus([{ line: { lotId: "a", standardKind: "O", expiry: lot.expiry, ...fields }, order, index: 0 }], part).state;
+  assert.equal(status({}), "generated");
+  assert.equal(status({ lotId: "b" }), "idle");
+  assert.equal(status({ lotId: undefined }), "idle");
+  assert.equal(status({ standardKind: "B" }), "idle");
+  assert.equal(status({ productId: "different-product" }), "idle");
+  assert.equal(status({ expiry: "2026-11-02" }), "idle");
+  assert.equal(alertOrderStatus([], { ...lot, ordered: true }).state, "ordered");
+  assert.equal(alertOrderStatus([], { ...lot, ordered: false }).state, "idle");
+});
+
+test("the dashboard review count can be four of nineteen or zero", () => {
+  const expiring = Array.from({ length: 19 }, (_, id) => ({ lot: { id }, ...(id >= 12 && id < 15 && { backup: {} }) }));
+  const classify = (statusFor) => classifyInventoryWarnings({ expired: [], expiring, low: [], warning: [] }, statusFor);
+  const tabs = classify(({ id }) => ({ state: id < 12 ? "generated" : "idle" }));
+  assert.deepEqual(Object.values(tabs).map((rows) => rows.length), [4, 12, 3]);
+  assert.equal(classify(() => ({ state: "ordered" })).review.length, 0);
+});
+
+test("only known positive stock in a valid matching spare moves procurement alerts", () => {
+  const date = new Date("2026-11-25T10:00:00Z");
+  const stock = { initial: 100, balance: 100, status: "active", unit: "ml" };
+  const lot = { id: "a", productId: "product", name: "Wzorzec 1 mg/l", group: "II-1/1", usage: "okresowy", producer: "A", expiry: "2026-12-01", stock };
+  const backup = { ...lot, id: "b", group: "II-1/2", expiry: "2027-04-01" };
+  const group = (other) => classifyInventoryWarnings(warningGroups([lot, other], 40, date), () => ({ state: "idle" }));
+  assert.equal(group(backup).spare[0].backup.id, "b");
+  for (const invalid of [{ expiry: "" }, { expiry: "2026-11-20" }, { expiry: "2026-12-03" }, { id: "different", productId: "other", group: "II-2/1" },
+    { producer: "B" }, { name: "Wzorzec 10 mg/l" }, { usage: "bieżący" }, { stock: { ...stock, balance: 0 } },
+    { stock: { ...stock, status: "withdrawn" } }, { stock: { ...stock, unit: "g" } }, { stock: undefined }]) {
+    assert.ok(group({ ...backup, ...invalid }).review.some(({ lot: item }) => item.id === lot.id));
+  }
+  const unknown = group({ ...backup, stock: { ...stock, initial: null, balance: null } });
+  assert.equal(unknown.review.find(({ lot: item }) => item.id === lot.id).possibleBackup.id, "b");
+  assert.equal(group({ ...backup, stock: { ...stock, balance: 0 } }).spare.length, 0);
 });
 
 test("expiry alerts use Warsaw midnight and rank deadlines by urgency", () => {

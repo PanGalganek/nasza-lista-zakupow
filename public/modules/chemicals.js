@@ -1,10 +1,10 @@
-import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalProductLabel, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=48";
-import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=48";
-import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=48";
-import { productId, requireInventoryConnection } from "./inventory-store.js?v=48";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=48";
-import { expiryDaysLabel, renderInventoryAlerts, warsawDate } from "./inventory-alerts.js?v=48";
-import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=48";
+import { buildChemicalAlerts, calculateCalendarDays, chemicalCategory, chemicalProductLabel, chemicalRegistryNumbers, formatLocalDate, formatPolishDate, groupChemicalItems, parseLocalDate, suggestNextGroupValue, suggestStandardNumber } from "../utils.js?v=49";
+import { byId, createButton, createElement, createInput, iconButton, notify, runSafely, setPositionOptions } from "./ui.js?v=49";
+import { batchLabel, field, orderBadge, select, showStock } from "./inventory-ui.js?v=49";
+import { productId, requireInventoryConnection } from "./inventory-store.js?v=49";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=49";
+import { createInventoryAlerts, expiryDaysLabel, warsawDate } from "./inventory-alerts.js?v=49";
+import { orderPackageCount, orderLineProgress, orderRecordedDate, standardKind } from "./inventory-items.js?v=49";
 
 export function createChemicalsModule({ db, firestore, registerSnapshot, reportListenerError, inventory, navigation }) {
   const { addDoc, collection, doc, onSnapshot, orderBy, query, updateDoc, writeBatch } = firestore;
@@ -21,6 +21,16 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
   let highlightedLot = "";
   let pendingLotFocus = false;
   let warningPosition;
+  const alerts = inventory && createInventoryAlerts(byId("alertBox"), inventory, {
+    newLot: newLotFromAlert, openPosition: openPositionFromAlert,
+    toggleOrder: (lot) => runSafely(() => toggleOrder(lot), "Nie udało się zmienić statusu zamówienia."),
+  });
+
+  async function toggleOrder(item) {
+    if (inventory) requireInventoryConnection();
+    await updateDoc(doc(db, "odczynniki", item.id), { ordered: !item.ordered });
+    notify(item.ordered ? "Cofnięto oznaczenie zamówienia." : "Oznaczono jako zamówione.");
+  }
 
   function createInlineField(labelText, input, className = "") {
     const label = createElement("label", className || "lab-field");
@@ -490,11 +500,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
         if (inventory) info.append(inventory.ready() ? showStock(inventory.withStock(item)) : createElement("span", "", "Wczytywanie stanu…"));
         const actions = createElement("div", "lab-lot-actions");
         const orderLabel = item.ordered ? "Cofnij oznaczenie zamówienia" : "Oznacz jako zamówione";
-        const order = async () => {
-          if (inventory) requireInventoryConnection();
-          await updateDoc(doc(db, "odczynniki", item.id), { ordered: !item.ordered });
-          notify(item.ordered ? "Cofnięto oznaczenie zamówienia." : "Oznaczono jako zamówione.");
-        };
+        const order = () => toggleOrder(item);
         const edit = () => startEdit(item);
         actions.append(...(inventory?.actions(item) || []),
           createButton("Edytuj", "Edytuj pozycję", edit, "lab-button"),
@@ -520,9 +526,8 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
       container.append(createElement("p", "lab-empty", "Wybierz pozycję, aby wyświetlić jej kartę."));
     }
     if (inventory) {
-      if (refreshWarnings) renderInventoryAlerts(alertBox, activeItems.map(inventory.withStock),
-        (item) => item.category === "Odczynniki" ? 70 : 40, inventory, (item) => newLotFromAlert(item, lpByItem.get(item.id)), lpByItem,
-        openPositionFromAlert);
+      if (refreshWarnings) alerts.render(activeItems.map(inventory.withStock),
+        (item) => item.category === "Odczynniki" ? 70 : 40, lpByItem);
     }
     else {
       const alerts = buildChemicalAlerts(categoryItems, threshold);
@@ -536,10 +541,9 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
   }
 
   function openPositionFromAlert(item) {
-    const box = byId("alertBox");
     warningPosition = {
       menuOpen: byId("warningCenter").open,
-      categories: new Map([...box.querySelectorAll("details[data-warning]")].map((element) => [element.dataset.warning, element.open])),
+      ...alerts.capture(),
     };
     navigation.go(chemicalCategory(item) === "Odczynniki" ? "inventory/chemicals" : "inventory/standards", item.id);
   }
@@ -550,9 +554,7 @@ export function createChemicalsModule({ db, firestore, registerSnapshot, reportL
     const moved = box.parentElement !== destination;
     if (moved) destination.append(box);
     if (!moved && !restore) return;
-    for (const category of box.querySelectorAll("details[data-warning]")) {
-      category.open = (restore ? warningPosition?.categories.get(category.dataset.warning) : undefined) ?? dedicated;
-    }
+    alerts?.show(restore ? warningPosition : undefined);
     if (!dedicated) destination.open = Boolean(restore && warningPosition?.menuOpen);
   }
 
