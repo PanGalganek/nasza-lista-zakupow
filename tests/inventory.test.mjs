@@ -2,13 +2,42 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { compatibleUnits, matchesInventorySearch, quantity, scaledQuantity, stockLevel } from "../public/modules/inventory-quantity.js";
 import { allocateIngredients, groupRecipesByMethod, recipeIngredients, usedPreparationLots } from "../public/modules/inventory-recipes.js";
-import { outgoingAmount } from "../public/modules/inventory-history.js";
+import { movementProductOptions, outgoingAmount } from "../public/modules/inventory-history.js";
 import { productStatistics, statisticsQuantity, statisticsRange } from "../public/modules/inventory-statistics-data.js";
 import { calculateTheory } from "../public/modules/inventory-theory.js";
 import { expiryDaysLabel, warningGroups, warsawDate } from "../public/modules/inventory-alerts.js";
 import { createOrderDocx, orderColumns } from "../public/modules/inventory-docx.js";
 import { indexCatalog, indexOrderCatalog, legacyCatalogKey, lotOptions, orderStatus, readableLotNames, standardKind } from "../public/modules/inventory-items.js";
 import { orderDefaults, orderRequesters, suggestedOrderLot } from "../public/modules/inventory-orders.js";
+
+test("movement options use registration prefixes, full names and numeric order within each product category", () => {
+  const inputs = [
+    { id: "s54", category: "Wzorce", group: "II-54/17", name: "Wzorzec SO4" },
+    { id: "r40", category: "Odczynniki", group: "VI-40", name: "Sodu salicylan cz.d.a." },
+    { id: "s15", category: "Wzorce", group: "II-15/22", name: "Wzorzec SO4", producer: "OUM Łódź" },
+    { id: "s2", category: "Wzorce", group: "II-2/8", name: "Wzorzec Ca 1000 mg/l", lotNumber: "XYZ" },
+    { id: "r9", category: "Odczynniki", group: "II-9", name: "Odczynnik cz.d.a.", expiry: "2027-01-01" },
+  ];
+  assert.deepEqual(movementProductOptions(inputs.map((item) => [item.id, item])).map(({ id, category, label }) => [id, category, label]), [
+    ["s2", "Wzorce", "II-2 · Wzorzec Ca 1000 mg/l"],
+    ["s15", "Wzorce", "II-15 · Wzorzec SO4"],
+    ["s54", "Wzorce", "II-54 · Wzorzec SO4"],
+    ["r9", "Odczynniki", "II-9 · Odczynnik cz.d.a."],
+    ["r40", "Odczynniki", "VI-40 · Sodu salicylan cz.d.a."],
+  ]);
+});
+
+test("movement options disambiguate equal labels without merging distinct catalog identities", () => {
+  const root = { id: "o", group: "II-15/22", name: "Wzorzec SO4", category: "Wzorce", usage: "Okresowy" };
+  const regular = { ...root, id: "b", group: "II-15/23", usage: "Bieżący" };
+  const remaining = { ...root, id: "later", group: "II-15/24", productId: "o" };
+  const { products } = indexCatalog([root, regular, remaining]);
+  const choices = movementProductOptions([...products].map(([id, { product }]) => [id, product]));
+  assert.deepEqual(choices.map(({ id, label }) => [id, label]), [
+    ["b", "II-15 · Wzorzec SO4 · Wariant 1"], ["o", "II-15 · Wzorzec SO4 · Wariant 2"],
+  ]);
+  assert.deepEqual(products.get("o").lots.map(({ id }) => id), ["o", "later"]);
+});
 
 test("quantities convert exactly and colours use the unrounded ratio", () => {
   assert.equal(quantity("0,5", "kg"), quantity("500", "g"));

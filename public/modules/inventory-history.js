@@ -1,10 +1,10 @@
-import { chemicalRegistryNumbers, formatLocalDate, formatPolishDate } from "../utils.js?v=47";
-import { icon } from "./icons.js?v=47";
-import { createElement } from "./ui.js?v=47";
-import { formatQuantity, matchesInventorySearch, units, validLots } from "./inventory-quantity.js?v=47";
-import { productId } from "./inventory-store.js?v=47";
-import { batchLabel, details, field, input, panel, saveButton, select, showStock } from "./inventory-ui.js?v=47";
-import { lotDescription } from "./inventory-items.js?v=47";
+import { chemicalCategory, chemicalProductLabel, chemicalRegistryNumbers, compareChemicalGroups, formatLocalDate, formatPolishDate } from "../utils.js?v=48";
+import { icon } from "./icons.js?v=48";
+import { createElement } from "./ui.js?v=48";
+import { formatQuantity, matchesInventorySearch, normalizeInventorySearch, units, validLots } from "./inventory-quantity.js?v=48";
+import { productId } from "./inventory-store.js?v=48";
+import { batchLabel, details, field, input, panel, saveButton, select, showStock } from "./inventory-ui.js?v=48";
+import { lotDescription, standardKind } from "./inventory-items.js?v=48";
 
 const operationNames = {
   receipt: "Przychód", opening: "Ustalenie stanu", opening_correction: "Korekta ilości początkowej", withdrawal: "Rozchód", preparation: "Przygotowanie",
@@ -91,6 +91,31 @@ function metrics(values) {
   return list;
 }
 
+const movementCategories = ["Wzorce", "Odczynniki"];
+
+export function movementProductOptions(products) {
+  const entries = products.map(([id, product]) => ({
+    id, product, category: chemicalCategory(product), name: String(product.name || "Bez nazwy"),
+    prefix: String(product.group || "").split("/")[0].trim(),
+  })).sort((a, b) => movementCategories.indexOf(a.category) - movementCategories.indexOf(b.category)
+    || compareChemicalGroups(a, b) || a.id.localeCompare(b.id));
+  const labels = new Map();
+  for (const entry of entries) {
+    entry.label = chemicalProductLabel(entry.prefix, entry.name);
+    const key = normalizeInventorySearch(entry.label).replace(/\s+/g, " ");
+    if (!labels.has(key)) labels.set(key, []);
+    labels.get(key).push(entry);
+  }
+  for (const variants of labels.values()) {
+    if (variants.length < 2) continue;
+    variants.forEach((entry, index) => {
+      entry.label += ` · Wariant ${index + 1}`;
+      entry.hasVariants = true;
+    });
+  }
+  return entries;
+}
+
 export function mountInventoryHistory(inventory) {
   const allProducts = "*";
   let historyProduct = "";
@@ -98,7 +123,7 @@ export function mountInventoryHistory(inventory) {
   let archiveQuery = "";
   const openedHistory = new Set();
 
-  function renderHistory(container, selected, opened = new Set()) {
+  function renderHistory(container, selected, opened = new Set(), showVariant = false) {
     inventory.ensureHistory();
     const box = panel();
     const events = inventory.rows("events");
@@ -121,6 +146,12 @@ export function mountInventoryHistory(inventory) {
     for (const lot of all ? [] : lots) {
       const row = createElement("div", "lab-data-row");
       row.append(createElement("p", "", lotDescription(lot)), showStock(lot));
+      if (showVariant) {
+        const kind = standardKind(lot);
+        const variant = [lot.producer, lot.formula, lot.cas && `CAS ${lot.cas}`,
+          kind === "O" ? "Okresowy (O)" : kind === "B" ? "Bieżący (B)" : ""].filter(Boolean).join(" · ");
+        if (variant) row.append(createElement("p", "lab-muted", variant));
+      }
       box.append(row);
     }
     const byId = new Map(lots.map((lot) => [lot.id, lot]));
@@ -179,11 +210,10 @@ export function mountInventoryHistory(inventory) {
 
     const lots = inventory.allLots();
     const numbers = chemicalRegistryNumbers(lots.filter((lot) => ["active", undefined].includes(lot.stock?.status)));
-    const entries = inventory.catalogProducts().map(([id, product]) => ({
-      id,
-      label: batchLabel(product),
-      lots: inventory.productLots(id),
+    const entries = movementProductOptions(inventory.catalogProducts()).map((entry) => ({
+      ...entry, lots: inventory.productLots(entry.id), searchLabel: batchLabel(entry.product),
     }));
+    const byId = new Map(entries.map((entry) => [entry.id, entry]));
     const search = input("Szukaj nazwy, LP lub partii", historyQuery, "search");
     search.maxLength = 200;
     search.autocomplete = "off";
@@ -204,29 +234,36 @@ export function mountInventoryHistory(inventory) {
           ? "Wybierz odczynnik lub wzorzec, aby wyświetlić kartę magazynową" : "Brak pozycji spełniających kryteria.");
         empty.setAttribute("role", "status");
         results.append(empty);
-      } else renderHistory(results, historyProduct, openedHistory);
+      } else renderHistory(results, historyProduct, openedHistory, byId.get(historyProduct)?.hasVariants);
     };
     let matchCount;
-    function filterProducts(autoSelect = true) {
+    function filterProducts() {
       const query = historyQuery.trim();
       const lp = /(?:^|\s)lp\s*(\d+)(?=\s|$)/i.exec(query);
       const searchText = lp ? query.replace(lp[0], " ") : query;
-      const matches = entries.filter((entry) => entry.lots.some((lot) =>
+      const matches = query ? entries.filter((entry) => entry.lots.some((lot) =>
         (!lp || numbers.get(lot.id) === Number(lp[1]))
-        && matchesInventorySearch(searchText, entry.label, lot.name, lot.group, lot.lotNumber, numbers.get(lot.id))));
+        && matchesInventorySearch(searchText, entry.label, entry.searchLabel, lot.name, lot.group, lot.lotNumber,
+          lot.producer, numbers.get(lot.id)))) : entries;
       matchCount = matches.length;
       if (query && !matches.some(({ id }) => id === historyProduct)) historyProduct = "";
-      if (autoSelect && query && matches.length === 1) historyProduct = matches[0].id;
-      const options = [["", "Wybierz pozycję"], ...(!query ? [[allProducts, "Wszystkie pozycje"]] : []),
-        ...matches.map(({ id, label }) => [id, label])];
-      product.replaceChildren(...select(options).children);
+      product.replaceChildren(new Option("Wybierz pozycję", ""));
+      if (!query) product.append(new Option("Wszystkie pozycje", allProducts));
+      for (const category of movementCategories) {
+        const options = matches.filter((entry) => entry.category === category).map(({ id, label }) => new Option(label, id));
+        if (!options.length) continue;
+        const group = createElement("optgroup");
+        group.label = category;
+        group.append(...options);
+        product.append(group);
+      }
       product.value = historyProduct;
       product.disabled = !matchCount;
       show(matchCount);
     }
     search.addEventListener("input", () => { historyQuery = search.value; historyProduct = ""; openedHistory.clear(); filterProducts(); });
     product.addEventListener("change", () => { historyProduct = product.value; openedHistory.clear(); show(matchCount); });
-    filterProducts(false);
+    filterProducts();
   });
 
   inventory.mount("archive", (container) => {

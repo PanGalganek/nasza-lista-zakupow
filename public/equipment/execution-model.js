@@ -1,4 +1,4 @@
-import { calendarDate, executionActions } from "./plan-model.js?v=47";
+import { calendarDate, executionActions } from "./plan-model.js?v=48";
 
 export function currentPeriod(now = new Date()) {
   const [year, month] = calendarDate(now).split("-").map(Number);
