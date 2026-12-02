@@ -1,13 +1,13 @@
-import { formatPolishDate } from "../utils.js?v=48";
-import { warsawDate } from "./inventory-alerts.js?v=48";
-import { matchesInventorySearch } from "./inventory-quantity.js?v=48";
-import { button, details, field, input, select } from "./inventory-ui.js?v=48";
-import { byId, createElement, notify, setPositionOptions } from "./ui.js?v=48";
-import { createWaterStore } from "./water-store.js?v=48";
+import { formatPolishDate } from "../utils.js?v=49";
+import { warsawDate } from "./inventory-alerts.js?v=49";
+import { matchesInventorySearch } from "./inventory-quantity.js?v=49";
+import { button, details, field, input, select } from "./inventory-ui.js?v=49";
+import { byId, createElement, notify, setPositionOptions } from "./ui.js?v=49";
+import { createWaterStore } from "./water-store.js?v=49";
 import {
   firstWaterYear, waterAnnualId, waterCategory, waterControlCompleted, waterMeasurementTarget, waterMonitoringTypes,
   waterPlan, waterProgramControls, waterProgramExecutions, waterProgramTargetLimit, waterSamplingLabel, waterUsesMeasurements,
-} from "./water-plan.js?v=48";
+} from "./water-plan.js?v=49";
 
 const currentYear = () => Number(warsawDate().slice(0, 4));
 const dateLabel = (date) => formatPolishDate(date);

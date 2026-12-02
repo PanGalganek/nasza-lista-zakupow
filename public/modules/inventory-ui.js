@@ -1,9 +1,9 @@
-import { formatLocalDate, formatPolishDate } from "../utils.js?v=48";
-import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=48";
-import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=48";
-import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=48";
-import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=48";
-import { icon } from "./icons.js?v=48";
+import { formatLocalDate, formatPolishDate } from "../utils.js?v=49";
+import { byId, createButton, createElement, createInput, notify } from "./ui.js?v=49";
+import { compatibleUnits, formatQuantity, quantity, stockLevel, units, validLots } from "./inventory-quantity.js?v=49";
+import { createInventoryStore, inventoryCollections, openingSource, productId, requireInventoryConnection } from "./inventory-store.js?v=49";
+import { indexCatalog, indexOrderCatalog, orderLineMatches, orderLineProgress, orderRecordedDate, orderStatus } from "./inventory-items.js?v=49";
+import { icon } from "./icons.js?v=49";
 
 const textValue = (value) => typeof value === "string";
 const integer = (value) => Number.isSafeInteger(value) && value >= 0;
@@ -530,6 +530,7 @@ export function createInventoryModule({ db, firestore, registerSnapshot, reportL
         orderLineMatches(line, { ...lot, productId: id }) && order.status === "ordered" && !orderLineProgress(order, index).complete));
     },
     orderStatus: (lot) => orderStatus([...(orderLinesByLot.get(lot.id) || []), ...legacyOrderEntries(lot)], lot),
+    orderEntriesForLot: (id) => orderLinesByLot.get(id) || [],
     openOrderData, orderItems: () => new Map([...orderCatalog.items].map(([key, entry]) => [key, { ...entry, lots: entry.lots.map(withStock) }])),
     orderVariant: (lot) => orderCatalog.byLot.get(lot.id),
     catalogId, productLots, catalogProducts: () => [...catalog.products].map(([id, { product }]) => [id, product]),
