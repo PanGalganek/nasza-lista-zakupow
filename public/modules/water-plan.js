@@ -1,4 +1,4 @@
-import { parseLocalDate } from "../utils.js?v=49";
+import { parseLocalDate } from "../utils.js?v=50";
 
 export const waterCategory = "WodaRoczna";
 export const firstWaterYear = 2026;
